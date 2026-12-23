@@ -7,29 +7,38 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.ContactsContract.CommonDataKinds.Phone;
 import android.provider.ContactsContract.Contacts;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.*;
 import java.io.*;
 import java.util.*;
 
-/** الأرقام المكررة: تُنقل جهة الاتصال إلى أرشيف (ملف vcf) ثم تزال من الدليل. */
+/** كل الأرقام، والمكررة منها، وأرشيف ما نُقل (ملفات vcf). */
 public class ContactsActivity extends Activity {
     private static final class Entry {
+        long id, changed;
         String name = "", lookup = "";
         final Set<String> numbers = new LinkedHashSet<>();
     }
 
     private final Map<Long, Entry> people = new HashMap<>();
     private final Map<String, Set<Long>> duplicates = new LinkedHashMap<>();
+    private final Set<Long> repeated = new HashSet<>();
     private final Set<Long> selected = new HashSet<>();
-    private LinearLayout list;
+    private final List<Object> rows = new ArrayList<>();   // Entry أو عنوان أو ملف أرشيف
+    private LinearLayout filters, actions;
+    private TextView title, status, update;
+    private boolean dups, inArchive, oldest;
     private File archive;
-    private boolean inArchive;
+    private final BaseAdapter adapter = new Rows();
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -38,86 +47,219 @@ public class ContactsActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        page.setBackgroundColor(Color.WHITE);
         LinearLayout top = new LinearLayout(this);
-        top.addView(button("المكررة", v -> load()));
-        top.addView(button("الأرشيف", v -> showArchive()));
-        top.addView(button("تصدير الكل", v -> exportAll()));
-        top.addView(button("استيراد", v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType("text/*"), 3)));
-        HorizontalScrollView bar = new HorizontalScrollView(this);
-        bar.addView(top);
-        page.addView(bar);
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(list);
-        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        page.addView(button("نقل المحدد إلى الأرشيف", v -> ask()));
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        int pad = Ui.dp(top, 8);
+        top.setPadding(pad, pad, pad, pad / 2);
+        title = Ui.text(this, "الأرقام", 24);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        update = Updater.button(this, this::reload);
+        top.addView(update);
+        page.addView(top);
+
+        filters = new LinearLayout(this);
+        filters.setOrientation(LinearLayout.VERTICAL);
+        page.addView(filters);
+        status = Ui.text(this, "", 14);
+        page.addView(status);
+
+        ListView list = new ListView(this);
+        list.setAdapter(adapter);
+        page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER);
+        page.addView(actions);
+        page.addView(Ui.nav(this, "NUM", next -> {
+            if (next.equals("NUM")) return;
+            startActivity(new Intent(this, MainActivity.class).putExtra("page", next)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            finish();
+            overridePendingTransition(0, 0);
+        }));
         setContentView(page);
 
-        if (checkSelfPermission(Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED
-                && checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED)
-            load();
-        else requestPermissions(new String[]{Manifest.permission.READ_CONTACTS,
+        if (!permitted()) requestPermissions(new String[]{Manifest.permission.READ_CONTACTS,
                 Manifest.permission.WRITE_CONTACTS}, 2);
     }
 
-    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
-        if (r.length == 2 && r[0] == PackageManager.PERMISSION_GRANTED
-                && r[1] == PackageManager.PERMISSION_GRANTED) load();
-        else line("لم يُمنح إذن جهات الاتصال");
+    private boolean permitted() {
+        return checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+                && checkSelfPermission(Manifest.permission.WRITE_CONTACTS) == PackageManager.PERMISSION_GRANTED;
     }
 
-    private void load() {
-        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return;
-        inArchive = false;
+    @Override protected void onResume() {
+        super.onResume();
+        Updater.check(this, update, false);
+        if (selected.isEmpty()) reload();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { reload(); }
+
+    @Override public void onBackPressed() {
+        if (!selected.isEmpty()) { selected.clear(); show(); }
+        else if (inArchive) { inArchive = false; reload(); }
+        else if (dups) { dups = false; show(); }
+        else super.onBackPressed();
+    }
+
+    private void reload() {
+        selected.clear();
         people.clear();
         duplicates.clear();
-        selected.clear();
-        list.removeAllViews();
-        Map<String, Set<Long>> byNumber = new LinkedHashMap<>();
-        String[] columns = {Phone.CONTACT_ID, Phone.LOOKUP_KEY, Phone.DISPLAY_NAME, Phone.NUMBER};
-        try (Cursor c = getContentResolver().query(Phone.CONTENT_URI, columns, null, null, Phone.DISPLAY_NAME)) {
-            while (c != null && c.moveToNext()) {
-                String number = c.getString(3);
-                if (number == null) continue;
-                long id = c.getLong(0);
-                Entry e = people.computeIfAbsent(id, k -> new Entry());
-                e.lookup = c.getString(1);
-                e.name = String.valueOf(c.getString(2));
-                e.numbers.add(number);
-                String key = Core.phoneKey(number);
-                if (!key.isEmpty()) byNumber.computeIfAbsent(key, k -> new LinkedHashSet<>()).add(id);
+        repeated.clear();
+        if (permitted()) {
+            Map<String, Set<Long>> byNumber = new LinkedHashMap<>();
+            String[] columns = {Phone.CONTACT_ID, Phone.LOOKUP_KEY, Phone.DISPLAY_NAME, Phone.NUMBER,
+                    Phone.CONTACT_LAST_UPDATED_TIMESTAMP};
+            try (Cursor c = getContentResolver().query(Phone.CONTENT_URI, columns, null, null, null)) {
+                while (c != null && c.moveToNext()) {
+                    String number = c.getString(3);
+                    if (number == null) continue;
+                    long id = c.getLong(0);
+                    Entry e = people.computeIfAbsent(id, k -> new Entry());
+                    e.id = id;
+                    e.lookup = c.getString(1);
+                    e.name = String.valueOf(c.getString(2));
+                    e.changed = c.getLong(4);
+                    e.numbers.add(number);
+                    String key = Core.phoneKey(number);
+                    if (!key.isEmpty()) byNumber.computeIfAbsent(key, k -> new LinkedHashSet<>()).add(id);
+                }
             }
+            for (Map.Entry<String, Set<Long>> g : byNumber.entrySet())
+                if (g.getValue().size() > 1) {
+                    duplicates.put(g.getKey(), g.getValue());
+                    repeated.addAll(g.getValue());
+                }
         }
-        for (Map.Entry<String, Set<Long>> g : byNumber.entrySet())
-            if (g.getValue().size() > 1) duplicates.put(g.getKey(), g.getValue());
+        show();
+    }
 
-        if (duplicates.isEmpty()) line("لا توجد أرقام مكررة بين جهات الاتصال");
-        Map<Long, List<CheckBox>> boxes = new HashMap<>();
-        for (Set<Long> ids : duplicates.values()) {
-            line("— رقم مكرر في " + ids.size() + " جهات —");
-            for (long id : ids) {
-                Entry e = people.get(id);
-                CheckBox box = new CheckBox(this);
-                box.setText(e.name + "\n" + joined(e.numbers));
-                box.setChecked(selected.contains(id));
-                boxes.computeIfAbsent(id, k -> new ArrayList<>()).add(box);
-                box.setOnCheckedChangeListener((v, on) -> {
-                    if (on) selected.add(id); else selected.remove(id);
-                    for (CheckBox other : boxes.get(id)) other.setChecked(on);
-                });
-                list.addView(box);
+    private void show() {
+        title.setText(inArchive ? "أرشيف الأرقام" : "الأرقام");
+        filters.removeAllViews();
+        filters.addView(Ui.segment(this, "كل الأرقام", "المكررة", dups,
+                on -> { dups = on; inArchive = false; selected.clear(); show(); }));
+        LinearLayout chips = new LinearLayout(this);
+        chips.setPadding(Ui.dp(chips, 8), 0, Ui.dp(chips, 8), 0);
+        chips.addView(Ui.chip(this, "الأحدث", !oldest, () -> { oldest = false; show(); }));
+        chips.addView(Ui.chip(this, "الأقدم", oldest, () -> { oldest = true; show(); }));
+        chips.addView(Ui.chip(this, "الأرشيف", inArchive, () -> { inArchive = true; selected.clear(); show(); }));
+        chips.addView(Ui.chip(this, "تصدير الكل", false, this::exportAll));
+        chips.addView(Ui.chip(this, "استيراد", false, () -> startActivityForResult(
+                new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/*"), 3)));
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.addView(chips);
+        filters.addView(scroll);
+
+        Comparator<Long> time = (a, b) -> Long.compare(people.get(a).changed, people.get(b).changed);
+        Comparator<Long> by = oldest ? time : time.reversed();
+        rows.clear();
+        if (inArchive) {
+            File[] files = archive.listFiles();
+            if (files != null) {
+                Arrays.sort(files, (a, b) -> oldest ? Long.compare(a.lastModified(), b.lastModified())
+                        : Long.compare(b.lastModified(), a.lastModified()));
+                rows.addAll(Arrays.asList(files));
             }
+            status.setText(rows.isEmpty() ? "الأرشيف فارغ" : "اضغط على الاسم لإعادته");
+        } else if (dups) {
+            List<List<Long>> groups = new ArrayList<>();
+            for (Set<Long> g : duplicates.values()) {
+                List<Long> ids = new ArrayList<>(g);
+                ids.sort(by);
+                groups.add(ids);
+            }
+            groups.sort((a, b) -> by.compare(a.get(0), b.get(0)));
+            for (List<Long> ids : groups) {
+                rows.add("رقم مكرر في " + ids.size() + " جهات");
+                for (long id : ids) rows.add(people.get(id));
+            }
+            status.setText(rows.isEmpty() ? "لا توجد أرقام مكررة" : groups.size() + " رقم مكرر");
+        } else {
+            List<Long> ids = new ArrayList<>(people.keySet());
+            ids.sort(by);
+            for (long id : ids) rows.add(people.get(id));
+            status.setText(permitted() ? ids.size() + " جهة" : "لم يُمنح إذن جهات الاتصال");
+        }
+        refresh();
+    }
+
+    private void refresh() {
+        adapter.notifyDataSetChanged();
+        actions.removeAllViews();
+        if (selected.isEmpty()) return;
+        Button move = new Button(this);
+        move.setText("نقل " + selected.size() + " إلى الأرشيف");
+        move.setOnClickListener(v -> ask());
+        actions.addView(move);
+    }
+
+    private class Rows extends BaseAdapter {
+        @Override public int getCount() { return rows.size(); }
+        @Override public Object getItem(int p) { return rows.get(p); }
+        @Override public long getItemId(int p) { return p; }
+
+        @Override public View getView(int p, View old, ViewGroup parent) {
+            Object row = rows.get(p);
+            LinearLayout line = new LinearLayout(ContactsActivity.this);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            int pad = Ui.dp(line, 10);
+            line.setPadding(pad, pad / 2, pad, pad / 2);
+            if (row instanceof String) {
+                TextView t = Ui.text(ContactsActivity.this, (String) row, 14);
+                line.setBackgroundColor(Color.rgb(238, 240, 242));
+                line.addView(t);
+                return line;
+            }
+            if (row instanceof File) {
+                File f = (File) row;
+                line.addView(Ui.text(ContactsActivity.this, f.getName().replace(".vcf", ""), 17));
+                line.setOnClickListener(v -> openCard(OpenProvider.uriFor(f)));
+                return line;
+            }
+            Entry e = (Entry) row;
+            if (dups) {
+                CheckBox box = new CheckBox(ContactsActivity.this);
+                box.setFocusable(false);
+                box.setChecked(selected.contains(e.id));
+                box.setOnCheckedChangeListener((v, on) -> {
+                    if (on) selected.add(e.id); else selected.remove(e.id);
+                    refresh();
+                });
+                line.addView(box);
+            }
+            TextView t = Ui.text(ContactsActivity.this,
+                    e.name + "\n\u200E" + String.join("  |  ", e.numbers), 16);
+            line.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            if (!dups && repeated.contains(e.id)) {
+                TextView tag = Ui.text(ContactsActivity.this, "مكرر", 13);
+                tag.setTextColor(Color.rgb(200, 30, 30));
+                line.addView(tag);
+            }
+            line.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW,
+                            Uri.withAppendedPath(Contacts.CONTENT_LOOKUP_URI, e.lookup)));
+                } catch (Exception none) { toast("تعذر فتح جهة الاتصال"); }
+            });
+            return line;
         }
     }
 
-    private static String joined(Set<String> numbers) {
-        return "\u200E" + String.join("  |  ", numbers);
+    private void openCard(Uri uri) {
+        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "text/x-vcard")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivity(i); } catch (Exception e) { toast("لا يوجد تطبيق يستورد جهات الاتصال"); }
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == 3 && result == RESULT_OK && data != null) openCard(data.getData());
     }
 
     private void ask() {
-        if (selected.isEmpty()) return;
         if (!Core.keepsOne(duplicates.values(), selected)) {
             toast("اترك جهة واحدة على الأقل من كل رقم مكرر");
             return;
@@ -131,18 +273,18 @@ public class ContactsActivity extends Activity {
 
     private void move() {
         if (!archive.isDirectory() && !archive.mkdirs()) {
-            toast("امنح إذن الملفات من الشاشة الرئيسية أولًا");
+            toast("امنح إذن الملفات من صفحة الصور أولًا");
             return;
         }
-        int done = 0;
+        int done = 0, total = selected.size();
         for (long id : selected) {
             Entry e = people.get(id);
             if (!save(e)) continue;   // لا نحذف ما لم تُحفظ نسخته
             Uri contact = Uri.withAppendedPath(Contacts.CONTENT_LOOKUP_URI, e.lookup);
             if (getContentResolver().delete(contact, null, null) > 0) done++;
         }
-        toast("نُقل " + done + " من " + selected.size());
-        load();
+        toast("نُقل " + done + " من " + total);
+        reload();
     }
 
     private boolean save(Entry e) {
@@ -163,13 +305,8 @@ public class ContactsActivity extends Activity {
         return to.length() > 0;
     }
 
-    @Override public void onBackPressed() {
-        if (inArchive) load();
-        else super.onBackPressed();
-    }
-
     private void exportAll() {
-        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return;
+        if (!permitted()) return;
         File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         dir.mkdirs();
         File to = Core.free(new File(dir, "contacts.vcf"));
@@ -187,50 +324,10 @@ public class ContactsActivity extends Activity {
                 } catch (Exception one) { failed++; }
             }
         } catch (IOException e) {
-            toast("تعذر التصدير، امنح إذن الملفات من الشاشة الرئيسية");
+            toast("تعذر التصدير، امنح إذن الملفات من صفحة الصور");
             return;
         }
         toast("صُدّر " + done + " إلى التنزيلات/" + to.getName() + (failed > 0 ? " وتعذر " + failed : ""));
-    }
-
-    @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (code != 3 || result != RESULT_OK || data == null) return;
-        Intent i = new Intent(Intent.ACTION_VIEW)
-                .setDataAndType(data.getData(), "text/x-vcard")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try { startActivity(i); } catch (Exception e) { toast("لا يوجد تطبيق يستورد جهات الاتصال"); }
-    }
-
-    private void showArchive() {
-        inArchive = true;
-        list.removeAllViews();
-        selected.clear();
-        duplicates.clear();
-        File[] files = archive.listFiles();
-        if (files == null || files.length == 0) { line("الأرشيف فارغ"); return; }
-        line("اضغط على الاسم لإعادته إلى جهات الاتصال");
-        for (File f : files)
-            list.addView(button(f.getName().replace(".vcf", ""), v -> {
-                Intent i = new Intent(Intent.ACTION_VIEW)
-                        .setDataAndType(OpenProvider.uriFor(f), "text/x-vcard")
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                try { startActivity(i); } catch (Exception e) { toast("لا يوجد تطبيق يستورد جهة الاتصال"); }
-            }));
-    }
-
-    private void line(String s) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setPadding(24, 24, 24, 12);
-        list.addView(t);
-    }
-
-    private Button button(String s, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setOnClickListener(l);
-        return b;
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
