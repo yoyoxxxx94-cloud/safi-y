@@ -57,7 +57,7 @@ final class Core {
                 if (n.startsWith(".") || Files.isSymbolicLink(f.toPath())) continue;
                 if (f.isDirectory()) {
                     boolean atRoot = root.equals(f.getParentFile());
-                    if (!(atRoot && (n.equals("Android") || n.equals(TRASH)))) stack.push(f);
+                    if (!(atRoot && (n.equals("Android") || n.equals(TRASH) || n.equals(Archive.DIR)))) stack.push(f);
                 } else out.add(new Item(f));
             }
         }

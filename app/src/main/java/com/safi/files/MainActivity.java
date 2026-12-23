@@ -43,6 +43,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     /** أقسام «المزيد»: الرمز، الاسم، شرح مبسط. */
     private static final String[][] MORE = {
+            {"ARC", "الأرشيف", "ما أرشفته مقسّمًا بأصنافه، لإرساله إلى تليجرام أو استيراده أو إرجاعه."},
             {"DL", "التنزيلات", "كل ما في مجلد التنزيلات، مهما كان نوعه."},
             {"AUDIO", "الصوتيات", "أناشيد وشيلات وتسجيلات ومقاطع صوتية (mp3 وm4a وغيرها)."},
             {"DOC", "ملفات Word", "مستندات للكتابة: خطابات ونماذج ومذكرات."},
@@ -203,6 +204,10 @@ public class MainActivity extends Activity {
     }
 
     private void go(String next) {
+        if (next.equals("ARC")) {
+            startActivity(new Intent(this, ArchiveActivity.class));
+            return;
+        }
         if (next.equals("NUM")) {
             startActivity(new Intent(this, ContactsActivity.class));
             overridePendingTransition(0, 0);
@@ -234,7 +239,10 @@ public class MainActivity extends Activity {
         Updater.check(this, update, false);
         adapter.notifyDataSetChanged();
         if (!allowed()) status.setText("اضغط «تحديث» لمنح إذن الملفات");
-        else if (!scanned) scan();
+        else if (!scanned || ArchiveActivity.changed) {
+            ArchiveActivity.changed = false;
+            scan();
+        }
     }
 
     private boolean allowed() {
@@ -359,7 +367,7 @@ public class MainActivity extends Activity {
             for (Core.Item i : all) counts.merge(Core.type(i.file.getName()), 1, Integer::sum);
             if (!ofType("DL").isEmpty()) counts.put("DL", ofType("DL").size());
             for (String[] m : MORE)
-                if (m[0].equals("BIN") || counts.containsKey(m[0])) rows.add(m);
+                if (m[0].equals("BIN") || m[0].equals("ARC") || counts.containsKey(m[0])) rows.add(m);
         } else if (dups) {
             List<List<Core.Item>> groups = found.get(tab);
             if (groups == null) {
@@ -446,6 +454,7 @@ public class MainActivity extends Activity {
         if (!selecting) return;
         actions.addView(button("مشاركة", v -> share()));
         actions.addView(button("حذف", v -> moveToBin()));
+        actions.addView(button("أرشفة", v -> moveToArchive()));
         actions.addView(button("المزيد", v -> more()));
     }
 
@@ -525,6 +534,31 @@ public class MainActivity extends Activity {
                     show();
                     int kept = picked.size() - gone.size();
                     toast("نُقل " + gone.size() + (kept > 0 ? " وبقي " + kept + " (آخر نسخة أو تعذر نقله)" : ""));
+                });
+            });
+        });
+    }
+
+    private void moveToArchive() {
+        List<Core.Item> picked = chosen();
+        if (busy || picked.isEmpty()) return;
+        confirm("نقل " + picked.size() + " ملف إلى الأرشيف؟\nلا يُحذف شيء، وترجعه متى شئت من «المزيد» ← «الأرشيف».", () -> {
+            busy = true;
+            status.setText("جارٍ النقل…");
+            work.execute(() -> {
+                Set<File> gone = new HashSet<>();
+                for (Core.Item i : picked) {
+                    if (Archive.add(root, i.file) == null) continue;
+                    gone.add(i.file);
+                    rescan(i.file);
+                }
+                runOnUiThread(() -> {
+                    busy = false;
+                    forget(gone);
+                    selected.clear();
+                    show();
+                    int kept = picked.size() - gone.size();
+                    toast("أُرشف " + gone.size() + (kept > 0 ? " وتعذر " + kept : ""));
                 });
             });
         });
@@ -731,7 +765,7 @@ public class MainActivity extends Activity {
         private View section(String[] m, TextView t) {
             if (t == null) t = text("", 18);
             t.setPadding(dp(20), dp(12), dp(20), dp(12));
-            String head = m[1] + (m[0].equals("BIN") ? "" : "  (" + counts.get(m[0]) + ")");
+            String head = m[1] + (m[0].equals("BIN") || m[0].equals("ARC") ? "" : "  (" + counts.get(m[0]) + ")");
             SpannableString both = new SpannableString(head + "\n" + m[2]);
             both.setSpan(new RelativeSizeSpan(0.72f), head.length(), both.length(), 0);
             both.setSpan(new ForegroundColorSpan(Color.GRAY), head.length(), both.length(), 0);

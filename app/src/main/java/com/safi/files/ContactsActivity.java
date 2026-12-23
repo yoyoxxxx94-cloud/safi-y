@@ -21,7 +21,7 @@ import android.widget.*;
 import java.io.*;
 import java.util.*;
 
-/** كل الأرقام، والمكررة منها، وأرشيف ما نُقل (ملفات vcf). */
+/** كل الأرقام، والمكررة منها، ونقلها إلى الأرشيف (ملفات vcf). */
 public class ContactsActivity extends Activity {
     private static final class Entry {
         long id, changed;
@@ -33,16 +33,16 @@ public class ContactsActivity extends Activity {
     private final Map<String, Set<Long>> duplicates = new LinkedHashMap<>();
     private final Set<Long> repeated = new HashSet<>();
     private final Set<Long> selected = new HashSet<>();
-    private final List<Object> rows = new ArrayList<>();   // Entry أو عنوان أو ملف أرشيف
+    private final List<Object> rows = new ArrayList<>();   // Entry أو عنوان
     private LinearLayout filters, actions;
     private TextView title, status, update;
-    private boolean dups, inArchive, oldest;
+    private boolean dups, oldest;
     private File archive;
     private final BaseAdapter adapter = new Rows();
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        archive = new File(Environment.getExternalStorageDirectory(), Core.TRASH + "/Contacts");
+        archive = new File(Environment.getExternalStorageDirectory(), Archive.DIR + "/NUM");
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -99,7 +99,6 @@ public class ContactsActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (!selected.isEmpty()) { selected.clear(); show(); }
-        else if (inArchive) { inArchive = false; reload(); }
         else if (dups) { dups = false; show(); }
         else super.onBackPressed();
     }
@@ -138,15 +137,15 @@ public class ContactsActivity extends Activity {
     }
 
     private void show() {
-        title.setText(inArchive ? "أرشيف الأرقام" : "الأرقام");
         filters.removeAllViews();
         filters.addView(Ui.segment(this, "كل الأرقام", "المكررة", dups,
-                on -> { dups = on; inArchive = false; selected.clear(); show(); }));
+                on -> { dups = on; selected.clear(); show(); }));
         LinearLayout chips = new LinearLayout(this);
         chips.setPadding(Ui.dp(chips, 8), 0, Ui.dp(chips, 8), 0);
         chips.addView(Ui.chip(this, "الأحدث", !oldest, () -> { oldest = false; show(); }));
         chips.addView(Ui.chip(this, "الأقدم", oldest, () -> { oldest = true; show(); }));
-        chips.addView(Ui.chip(this, "الأرشيف", inArchive, () -> { inArchive = true; selected.clear(); show(); }));
+        chips.addView(Ui.chip(this, "الأرشيف", false, () ->
+                startActivity(new Intent(this, ArchiveActivity.class).putExtra("open", "NUM"))));
         chips.addView(Ui.chip(this, "تصدير الكل", false, this::exportAll));
         chips.addView(Ui.chip(this, "استيراد", false, () -> startActivityForResult(
                 new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/*"), 3)));
@@ -157,15 +156,7 @@ public class ContactsActivity extends Activity {
         Comparator<Long> time = (a, b) -> Long.compare(people.get(a).changed, people.get(b).changed);
         Comparator<Long> by = oldest ? time : time.reversed();
         rows.clear();
-        if (inArchive) {
-            File[] files = archive.listFiles();
-            if (files != null) {
-                Arrays.sort(files, (a, b) -> oldest ? Long.compare(a.lastModified(), b.lastModified())
-                        : Long.compare(b.lastModified(), a.lastModified()));
-                rows.addAll(Arrays.asList(files));
-            }
-            status.setText(rows.isEmpty() ? "الأرشيف فارغ" : "اضغط على الاسم لإعادته");
-        } else if (dups) {
+        if (dups) {
             List<List<Long>> groups = new ArrayList<>();
             for (Set<Long> g : duplicates.values()) {
                 List<Long> ids = new ArrayList<>(g);
@@ -212,12 +203,6 @@ public class ContactsActivity extends Activity {
                 TextView t = Ui.text(ContactsActivity.this, (String) row, 14);
                 line.setBackgroundColor(Color.rgb(238, 240, 242));
                 line.addView(t);
-                return line;
-            }
-            if (row instanceof File) {
-                File f = (File) row;
-                line.addView(Ui.text(ContactsActivity.this, f.getName().replace(".vcf", ""), 17));
-                line.setOnClickListener(v -> openCard(OpenProvider.uriFor(f)));
                 return line;
             }
             Entry e = (Entry) row;
