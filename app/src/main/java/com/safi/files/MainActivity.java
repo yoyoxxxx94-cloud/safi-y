@@ -23,7 +23,10 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.provider.Settings;
+import android.text.SpannableString;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.text.format.DateUtils;
 import android.text.format.Formatter;
 import android.util.LruCache;
@@ -38,9 +41,33 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private static final String[][] MORE = {{"VID", "الفيديو"}, {"DOC", "ملفات Word"}, {"XLS", "ملفات Excel"},
-            {"PPT", "عروض PowerPoint"}, {"HTML", "ملفات HTML"}, {"TXT", "ملفات TXT"},
-            {"OFD", "ملفات OFD"}, {"BIN", "السلة: استعراض وتحديد وحذف"}};
+    /** أقسام «المزيد»: الرمز، الاسم، شرح مبسط. */
+    private static final String[][] MORE = {
+            {"VID", "الفيديو", "مقاطع مصورة، وهي غالبًا أكثر ما يملأ الذاكرة."},
+            {"AUDIO", "الصوتيات", "أناشيد وشيلات وتسجيلات ومقاطع صوتية (mp3 وm4a وغيرها)."},
+            {"DOC", "ملفات Word", "مستندات للكتابة: خطابات ونماذج ومذكرات."},
+            {"XLS", "ملفات Excel", "جداول وحسابات وكشوف."},
+            {"PPT", "عروض PowerPoint", "شرائح عرض تقديمي."},
+            {"HTML", "ملفات HTML", "صفحات ويب أو برامج صغيرة تفتح في المتصفح."},
+            {"MHT", "صفحات محفوظة MHT", "صفحات من الإنترنت حفظتها من كروم لقراءتها دون اتصال."},
+            {"TXT", "ملفات TXT", "نصوص بسيطة: ملاحظات أو نسخ من كلام."},
+            {"ZIP", "ملفات مضغوطة ZIP", "حقيبة تجمع عدة ملفات. قد تكون مشروعًا أو نسخة احتياطية، فافتحها قبل حذفها."},
+            {"APK", "تطبيقات APK", "ملفات تثبيت التطبيقات. بعد التثبيت لا تحتاجها غالبًا."},
+            {"JSON", "ملفات JSON", "بيانات تحفظها التطبيقات، وكثير منها نسخ احتياطية. انتبه قبل حذفها."},
+            {"CODE", "ملفات برمجة", "أكواد برمجية (js وpy وغيرها). تهم من يبرمج أو يصنع تطبيقًا."},
+            {"SVG", "رسومات SVG", "رسوم وشعارات تكبر دون أن تتشوه."},
+            {"D3", "مجسمات ثلاثية الأبعاد", "نماذج مثل الطائرات (glb وstl) للعرض أو الطباعة ثلاثية الأبعاد."},
+            {"SKILL", "مهارات SKILL", "تعليمات جاهزة تُضاف إلى مساعد ذكي مثل Claude."},
+            {"OFD", "ملفات OFD", "مستند ثابت التنسيق يشبه PDF، وأصله صيني."},
+            {"OTHER", "ملفات أخرى", "أنواع غير معروفة أو بلا امتداد. اضغط الملف لتختار تطبيقًا يفتحه."},
+            {"BIN", "السلة: استعراض وتحديد وحذف", "ما حذفته يبقى هنا حتى تحذفه نهائيًا."}};
+
+    private static String about(String type) {
+        for (String[] m : MORE) if (m[0].equals(type)) return m[2];
+        return null;
+    }
+
+    private final Map<String, Integer> counts = new HashMap<>();
 
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private final ExecutorService thumbs = Executors.newSingleThreadExecutor();
@@ -244,6 +271,11 @@ public class MainActivity extends Activity {
         navHolder.addView(Ui.nav(this, section ? tab : "MORE", this::go), new LinearLayout.LayoutParams(-1, -2));
 
         filters.removeAllViews();
+        if (about(tab) != null) {
+            TextView hint = text(about(tab), 13);
+            hint.setTextColor(Color.GRAY);
+            filters.addView(hint);
+        }
         if (!tab.equals("MORE")) {
             if (!tab.equals("BIN"))
                 filters.addView(Ui.segment(this, tab.equals("IMG") ? "كل الصور" : tab.equals("VID") ? "كل الفيديو" : "كل الملفات", "المكررة", dups,
@@ -274,7 +306,10 @@ public class MainActivity extends Activity {
         rows.clear();
         visible.clear();
         if (tab.equals("MORE")) {
-            for (String[] m : MORE) rows.add(m);
+            counts.clear();
+            for (Core.Item i : all) counts.merge(Core.type(i.file.getName()), 1, Integer::sum);
+            for (String[] m : MORE)
+                if (m[0].equals("BIN") || counts.containsKey(m[0])) rows.add(m);
         } else if (dups) {
             List<List<Core.Item>> groups = found.get(tab);
             if (groups == null) {
@@ -645,9 +680,12 @@ public class MainActivity extends Activity {
 
         private View section(String[] m, TextView t) {
             if (t == null) t = text("", 18);
-            t.setPadding(dp(20), dp(18), dp(20), dp(18));
-            int count = m[0].equals("BIN") ? -1 : ofType(m[0]).size();
-            t.setText(m[1] + (count < 0 ? "" : "  (" + count + ")"));
+            t.setPadding(dp(20), dp(12), dp(20), dp(12));
+            String head = m[1] + (m[0].equals("BIN") ? "" : "  (" + counts.get(m[0]) + ")");
+            SpannableString both = new SpannableString(head + "\n" + m[2]);
+            both.setSpan(new RelativeSizeSpan(0.72f), head.length(), both.length(), 0);
+            both.setSpan(new ForegroundColorSpan(Color.GRAY), head.length(), both.length(), 0);
+            t.setText(both);
             t.setOnClickListener(v -> go(m[0]));
             return t;
         }

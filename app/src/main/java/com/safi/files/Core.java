@@ -15,7 +15,9 @@ final class Core {
     }
 
     static String type(String name) {
-        String e = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        int dot = name.lastIndexOf('.');
+        if (dot < 0) return "OTHER";
+        String e = name.substring(dot + 1).toLowerCase(Locale.ROOT);
         switch (e) {
             case "jpg": case "jpeg": case "png": case "gif": case "webp": case "bmp": case "heic": return "IMG";
             case "mp4": case "mkv": case "mov": case "avi": case "3gp": case "webm": case "m4v": return "VID";
@@ -26,11 +28,20 @@ final class Core {
             case "html": case "htm": return "HTML";
             case "txt": return "TXT";
             case "ofd": return "OFD";
+            case "mp3": case "m4a": case "wav": case "ogg": case "opus": case "aac": case "amr": case "flac": return "AUDIO";
+            case "zip": case "rar": case "7z": case "tar": case "gz": return "ZIP";
+            case "apk": case "apks": case "xapk": return "APK";
+            case "mht": case "mhtml": return "MHT";
+            case "json": return "JSON";
+            case "js": case "py": case "java": case "kt": case "css": case "sh": case "xml": case "php": return "CODE";
+            case "svg": return "SVG";
+            case "glb": case "gltf": case "stl": case "obj": case "fbx": return "D3";
+            case "skill": return "SKILL";
             default: return "OTHER";
         }
     }
 
-    /** الملفات المدعومة فقط. تُتجاوز المجلدات المخفية والروابط ومجلد Android والسلة. */
+    /** كل الملفات. تُتجاوز المجلدات المخفية والروابط ومجلد Android والسلة. */
     static List<Item> scan(File root) {
         List<Item> out = new ArrayList<>();
         Deque<File> stack = new ArrayDeque<>();
@@ -44,7 +55,7 @@ final class Core {
                 if (f.isDirectory()) {
                     boolean atRoot = root.equals(f.getParentFile());
                     if (!(atRoot && (n.equals("Android") || n.equals(TRASH)))) stack.push(f);
-                } else if (!type(n).equals("OTHER")) out.add(new Item(f));
+                } else out.add(new Item(f));
             }
         }
         return out;
