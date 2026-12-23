@@ -5,10 +5,10 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.view.Gravity;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONArray;
-import org.json.JSONObject;
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -17,52 +17,89 @@ import java.net.URL;
 final class Updater {
     private static boolean downloading;
 
-    /** زر «تحديث» وفيه رقم الإصدار: أخضر، ويصير أحمر عند وجود إصدار أحدث. */
-    static TextView button(Activity a, Runnable reloadPage) {
+    /** زران: «تحديث الصفحة»، و«تحديث التطبيق» وفيه رقم الإصدار (أحمر عند وجود أحدث). */
+    static LinearLayout bar(Activity a, Runnable reloadPage) {
+        LinearLayout row = new LinearLayout(a);
+        row.setPadding(Ui.dp(row, 9), 0, Ui.dp(row, 9), 0);
+        TextView page = make(a);
+        page.setText("⟳ تحديث الصفحة");
+        page.setTextColor(Color.BLACK);
+        page.setBackground(Ui.box(page, Color.rgb(228, 228, 228), 6, 0));
+        page.setOnClickListener(v -> {
+            reloadPage.run();
+            toast(a, "حُدّثت الصفحة");
+        });
+        TextView app = make(a);
+        paint(app, Ui.GREEN, BuildConfig.VERSION_CODE);
+        app.setOnClickListener(v -> check(a, app, true));
+        row.addView(page);
+        row.addView(app);
+        return row;
+    }
+
+    /** زر «تحديث التطبيق» داخل الشريط. */
+    static TextView appButton(LinearLayout bar) { return (TextView) bar.getChildAt(1); }
+
+    private static TextView make(Activity a) {
         TextView t = new TextView(a);
-        t.setTextColor(Color.WHITE);
-        t.setTextSize(16);
+        t.setTextSize(15);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
-        int side = Ui.dp(t, 14);
-        t.setPadding(side, Ui.dp(t, 8), side, Ui.dp(t, 8));
-        paint(t, Ui.GREEN, BuildConfig.VERSION_CODE);
-        t.setOnClickListener(v -> {
-            reloadPage.run();
-            check(a, t, true);
-        });
+        t.setPadding(0, Ui.dp(t, 10), 0, Ui.dp(t, 10));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        p.setMargins(Ui.dp(t, 3), Ui.dp(t, 2), Ui.dp(t, 3), Ui.dp(t, 4));
+        t.setLayoutParams(p);
         return t;
     }
 
     private static void paint(TextView t, int color, int number) {
-        t.setBackground(Ui.box(t, color, 22, 0));
-        t.setText("⟳ تحديث  " + number);
+        t.setTextColor(Color.WHITE);
+        t.setBackground(Ui.box(t, color, 6, 0));
+        t.setText("⬇ تحديث التطبيق " + number);
     }
 
     /** tap = ضغط المستخدم الزر: إن وُجد إصدار أحدث نُزّل مباشرة. */
     static void check(Activity a, TextView button, boolean tap) {
         if (BuildConfig.REPO.isEmpty()) return;
+        if (tap) toast(a, "جارٍ البحث عن إصدار جديد…");
         new Thread(() -> {
-            try (InputStream in = connect("https://api.github.com/repos/" + BuildConfig.REPO
-                    + "/releases/latest").getInputStream()) {
-                JSONObject release = new JSONObject(new String(bytes(in), "UTF-8"));
-                int latest = Core.release(release.getString("tag_name"));
-                if (latest == 0) throw new IOException("tag");
-                String url = latest > BuildConfig.VERSION_CODE ? release.getJSONArray("assets")
-                        .getJSONObject(0).getString("browser_download_url") : null;
+            try {
+                int latest = latest();
                 a.runOnUiThread(() -> {
-                    if (url == null) {
+                    if (latest <= BuildConfig.VERSION_CODE) {
                         paint(button, Ui.GREEN, BuildConfig.VERSION_CODE);
-                        if (tap) toast(a, "حُدّثت الصفحة، والبرنامج على آخر إصدار");
+                        if (tap) toast(a, "التطبيق على آخر إصدار");
                         return;
                     }
                     paint(button, Color.rgb(200, 30, 30), latest);
-                    if (tap && !a.isFinishing()) download(a, url);
+                    if (tap && !a.isFinishing())
+                        download(a, "https://github.com/" + BuildConfig.REPO
+                                + "/releases/download/v" + latest + "/app-debug.apk");
                 });
             } catch (Exception e) {
-                if (tap) a.runOnUiThread(() -> toast(a, "حُدّثت الصفحة، وتعذر التحقق من البرنامج"));
+                if (tap) a.runOnUiThread(() -> toast(a, "تعذر الاتصال بـ GitHub. تأكد من الإنترنت ثم أعد الضغط."));
             }
         }).start();
+    }
+
+    /** رقم آخر إصدار من تحويلة صفحة الإصدارات: لا حد لعدد مرات السؤال كما في واجهة API. */
+    private static int latest() throws IOException {
+        IOException last = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(
+                        "https://github.com/" + BuildConfig.REPO + "/releases/latest").openConnection();
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(15000);
+                c.setInstanceFollowRedirects(false);
+                String to = c.getHeaderField("Location");
+                c.disconnect();
+                int n = to == null ? 0 : Core.release(to.substring(to.lastIndexOf('/') + 1));
+                if (n > 0) return n;
+                last = new IOException("no release");
+            } catch (IOException e) { last = e; }
+        }
+        throw last;
     }
 
     private static HttpURLConnection connect(String url) throws IOException {
@@ -94,13 +131,6 @@ final class Updater {
                     .setDataAndType(OpenProvider.uriFor(apk), "application/vnd.android.package-archive")
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
         }).start();
-    }
-
-    private static byte[] bytes(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-        return out.toByteArray();
     }
 
     private static void toast(Activity a, String s) { Toast.makeText(a, s, Toast.LENGTH_LONG).show(); }

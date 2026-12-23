@@ -55,9 +55,10 @@ public class ContactsActivity extends Activity {
         title = Ui.text(this, "الأرقام", 24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        update = Updater.button(this, this::reload);
-        top.addView(update);
         page.addView(top);
+        LinearLayout updates = Updater.bar(this, this::reload);
+        update = Updater.appButton(updates);
+        page.addView(updates);
         archiveBar = Ui.archiveBar(this);
         page.addView(archiveBar);
 

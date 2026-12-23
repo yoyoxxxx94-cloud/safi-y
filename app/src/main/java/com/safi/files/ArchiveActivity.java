@@ -66,9 +66,10 @@ public class ArchiveActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         top.addView(Ui.chip(this, "استيراد", false, this::pick));
-        update = Updater.button(this, this::reload);
-        top.addView(update);
         page.addView(top);
+        LinearLayout updates = Updater.bar(this, this::reload);
+        update = Updater.appButton(updates);
+        page.addView(updates);
 
         LinearLayout info = new LinearLayout(this);
         info.setGravity(Gravity.CENTER_VERTICAL);
