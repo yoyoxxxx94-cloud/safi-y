@@ -117,7 +117,9 @@ public class MainActivity extends Activity {
     private File root;
     private SharedPreferences bin;                 // اسم الملف في السلة -> مساره الأصلي
     private SharedPreferences view;                // تفضيلات العرض
-    private SharedPreferences opened;              // كم مرة فُتح كل ملف
+    /** كم مرة فُتح كل ملف ومتى: في الذاكرة فقط، تزول بإزالة التطبيق من الخلفية. */
+    private static final Map<String, Integer> opened = new HashMap<>();
+    private static final Map<String, Long> openedAt = new HashMap<>();
     private List<Core.Item> all = new ArrayList<>();
     private final Map<String, List<List<Core.Item>>> found = new HashMap<>();   // المكرر لكل نوع
     private static final int IMAGE_COLUMNS = 4;
@@ -126,7 +128,7 @@ public class MainActivity extends Activity {
     private final List<Core.Item> visible = new ArrayList<>();
     private final Set<File> selected = new HashSet<>();
     private final Deque<String> history = new ArrayDeque<>();
-    private String tab = "IMG";
+    private String tab = "VID";
     private int order;                             // 0 الأحدث، 1 الأقدم، 2 الأصغر، 3 الأكبر
     private int columns;                           // أعمدة PDF
     private boolean dups, busy, scanned;
@@ -142,7 +144,11 @@ public class MainActivity extends Activity {
         root = Environment.getExternalStorageDirectory();
         bin = getSharedPreferences("bin", Context.MODE_PRIVATE);
         view = getSharedPreferences("view", Context.MODE_PRIVATE);
-        opened = getSharedPreferences("opened", Context.MODE_PRIVATE);
+        getSharedPreferences("opened", Context.MODE_PRIVATE).edit().clear().apply();   // علامات الإصدارات السابقة
+        if (b == null && Intent.ACTION_MAIN.equals(getIntent().getAction())) {
+            opened.clear();
+            openedAt.clear();
+        }
         columns = view.getInt("columns", 3);
         String asked = getIntent().getStringExtra("page");
         if (asked != null) tab = asked;
@@ -337,7 +343,7 @@ public class MainActivity extends Activity {
     /** يعيد بناء العنوان والمرشحات والقائمة. */
     private void show() {
         title.setText(name(tab));
-        update.setVisibility(tab.equals("IMG") ? View.VISIBLE : View.GONE);
+        update.setVisibility(tab.equals("VID") ? View.VISIBLE : View.GONE);
         archiveBar.setVisibility(tab.equals("MORE") ? View.VISIBLE : View.GONE);
         boolean section = tab.equals("VID") || tab.equals("IMG") || tab.equals("PDF");
         navHolder.removeAllViews();
@@ -463,12 +469,17 @@ public class MainActivity extends Activity {
     }
 
     private void more() {
+        List<String> choices = new ArrayList<>();
+        choices.add("إعادة تسمية");
+        boolean images = !chosen().isEmpty();
+        for (Core.Item i : chosen()) images &= Core.type(i.file.getName()).equals("IMG");
+        if (images) choices.add("تخفيف الحجم");
+        choices.add("معلومات");
         new AlertDialog.Builder(this)
-                .setItems(new String[]{"تحديد الكل", "إعادة تسمية", "معلومات"}, (d, which) -> {
-                    if (which == 0) {
-                        for (Core.Item i : visible) selected.add(i.file);
-                        refresh();
-                    } else if (which == 1) rename();
+                .setItems(choices.toArray(new String[0]), (d, which) -> {
+                    String choice = choices.get(which);
+                    if (choice.equals("إعادة تسمية")) rename();
+                    else if (choice.equals("تخفيف الحجم")) shrink();
                     else {
                         long total = 0;
                         for (Core.Item i : chosen()) total += i.size;
@@ -477,6 +488,38 @@ public class MainActivity extends Activity {
                         new AlertDialog.Builder(this).setMessage(info).setPositiveButton("إغلاق", null).show();
                     }
                 }).show();
+    }
+
+    private void shrink() {
+        List<Core.Item> picked = chosen();
+        if (busy || picked.isEmpty()) return;
+        busy = true;
+        AlertDialog wait = new AlertDialog.Builder(this).setMessage("جارٍ التخفيف…").setCancelable(false).show();
+        work.execute(() -> {
+            long before = 0, after = 0;
+            int made = 0, n = 0;
+            for (Core.Item i : picked) {
+                String progress = "جارٍ التخفيف " + (++n) + " من " + picked.size();
+                runOnUiThread(() -> wait.setMessage(progress));
+                File small = Shrink.copy(i.file);
+                if (small == null) continue;
+                made++;
+                before += i.size;
+                after += small.length();
+                rescan(small);
+            }
+            String done = made == 0 ? "لم تُنشأ نسخة: الصورة خفيفة أصلًا أو تعذرت قراءتها."
+                    : "أُضيفت " + made + " نسخة مخففة بجوار الأصل.\nالأصل: " + size(before) + "\nالمخففة: " + size(after)
+                    + (made < picked.size() ? "\nلم تُخفَّف: " + (picked.size() - made) : "");
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                wait.dismiss();
+                busy = false;
+                selected.clear();
+                scan();
+                new AlertDialog.Builder(this).setMessage(done).setPositiveButton("حسنًا", null).show();
+            });
+        });
     }
 
     private void share() {
@@ -633,8 +676,8 @@ public class MainActivity extends Activity {
     /** يسجل أنك فتحت الملف، ثم يعرضه داخل التطبيق إن أمكن. */
     private void preview(Core.Item item) {
         String key = item.file.getPath() + ":" + item.size;
-        opened.edit().putInt(key, opened.getInt(key, 0) + 1)
-                .putLong("t:" + key, System.currentTimeMillis()).apply();
+        opened.merge(key, 1, Integer::sum);
+        openedAt.put(key, System.currentTimeMillis());
         adapter.notifyDataSetChanged();
         String type = Core.type(item.file.getName());
         if (Archive.isSafi(item.file))
@@ -645,14 +688,14 @@ public class MainActivity extends Activity {
         else open(item.file);
     }
 
-    private int times(Core.Item item) { return opened.getInt(item.file.getPath() + ":" + item.size, 0); }
+    private int times(Core.Item item) { return opened.getOrDefault(item.file.getPath() + ":" + item.size, 0); }
 
-    /** مثل: ✅ فتحته 3 مرات • قبل قليل. "" إن لم يُفتح. */
+    /** مثل: ✓✓ فتحته • قبل قليل. "" إن لم يُفتح. */
     private String mark(Core.Item item) {
         int n = times(item);
         if (n == 0) return "";
-        String text = "✅ فتحته" + (n == 1 ? "" : n == 2 ? " مرتين" : " " + n + (n <= 10 ? " مرات" : " مرة"));
-        long last = opened.getLong("t:" + item.file.getPath() + ":" + item.size, 0);
+        String text = (n == 1 ? "✓" : "✓✓") + " فتحته";
+        long last = openedAt.getOrDefault(item.file.getPath() + ":" + item.size, 0L);
         return System.currentTimeMillis() - last < 10 * 60 * 1000 ? text + " • قبل قليل" : text;
     }
 
@@ -769,12 +812,17 @@ public class MainActivity extends Activity {
                     expand.setBackgroundColor(Color.argb(110, 0, 0, 0));
                     expand.setPadding(dp(8), dp(2), dp(8), dp(2));
                     frame.addView(expand, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
-                    TextView seen = text("", 13);
-                    seen.setTextColor(Color.WHITE);
-                    seen.setTypeface(Typeface.DEFAULT_BOLD);
-                    seen.setBackground(Ui.box(seen, Ui.GREEN, 10, 0));
-                    seen.setPadding(dp(6), dp(1), dp(6), dp(1));
-                    frame.addView(seen, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+                    ImageView seen = new ImageView(MainActivity.this);
+                    seen.setBackground(Ui.box(seen, Color.WHITE, 11, 0));
+                    seen.setPadding(dp(3), dp(3), dp(3), dp(3));
+                    FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.START);
+                    corner.setMargins(dp(4), dp(4), dp(4), dp(4));
+                    frame.addView(seen, corner);
+                    TextView light = text("مخففة", 11);
+                    light.setTextColor(Color.WHITE);
+                    light.setBackground(Ui.box(light, Ui.ORANGE, 5, 0));
+                    light.setPadding(dp(6), dp(1), dp(6), dp(1));
+                    frame.addView(light, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START));
                     cell.addView(frame);
                     TextView name = text("", 12);
                     name.setGravity(Gravity.CENTER);
@@ -795,7 +843,7 @@ public class MainActivity extends Activity {
                 frame.setLayoutParams(new LinearLayout.LayoutParams(inner, doc ? inner * 4 / 3 : inner));
                 TextView name = (TextView) cell.getChildAt(1);
                 boolean video = tab.equals("VID");
-                name.setVisibility(doc || video ? View.VISIBLE : View.GONE);
+                name.setLines(doc ? 2 : 1);
                 ImageView image = (ImageView) frame.getChildAt(0);
                 if (k >= items.length) {
                     cell.setVisibility(View.INVISIBLE);
@@ -804,16 +852,18 @@ public class MainActivity extends Activity {
                 }
                 Core.Item item = items[k];
                 cell.setVisibility(View.VISIBLE);
-                name.setText(video ? "▶ " + size(item.size) : item.file.getName());
+                name.setText(video ? "▶ " + size(item.size) : doc ? item.file.getName() : size(item.size));
+                frame.getChildAt(4).setVisibility(
+                        !doc && !video && item.file.getName().contains(Shrink.MARK) ? View.VISIBLE : View.GONE);
                 image.setScaleType(doc ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
                 image.setBackground(doc ? Ui.box(image, Color.WHITE, 6, Color.LTGRAY)
                         : Ui.box(image, Color.rgb(225, 225, 225), 0, 0));
                 image.setPadding(doc ? dp(3) : 0, doc ? dp(3) : 0, doc ? dp(3) : 0, doc ? dp(3) : 0);
                 thumbnail(image, item, inner);
-                TextView seen = (TextView) frame.getChildAt(3);
+                ImageView seen = (ImageView) frame.getChildAt(3);
                 int count = times(item);
                 seen.setVisibility(count == 0 ? View.GONE : View.VISIBLE);
-                seen.setText(count > 1 ? "✓ " + count : "✓");
+                seen.setImageResource(count > 1 ? R.drawable.tick2 : R.drawable.tick1);
                 boolean selecting = !selected.isEmpty();
                 CheckBox box = (CheckBox) frame.getChildAt(1);
                 box.setVisibility(selecting ? View.VISIBLE : View.GONE);

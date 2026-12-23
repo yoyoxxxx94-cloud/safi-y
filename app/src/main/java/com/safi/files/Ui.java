@@ -13,7 +13,9 @@ import java.util.function.Consumer;
 
 /** عناصر الواجهة المشتركة بين الشاشتين. */
 final class Ui {
-    static final int GREEN = Color.rgb(20, 146, 60);
+    static final int GREEN = Color.rgb(106, 159, 53);   // عشبي
+    static final int PINK = Color.rgb(228, 103, 155);
+    static final int ORANGE = Color.rgb(240, 138, 36);
     private static final String[][] NAV = {{"VID", "الفيديو"}, {"IMG", "الصور"}, {"NUM", "الأرقام"}, {"PDF", "PDF"}, {"MORE", "المزيد"}};
     private static final int[] ICONS = {R.drawable.nav_vid, R.drawable.nav_img, R.drawable.nav_num, R.drawable.nav_pdf, R.drawable.nav_more};
 
@@ -39,9 +41,9 @@ final class Ui {
     static TextView chip(Activity a, String s, boolean on, Runnable click) {
         TextView t = text(a, s, 14);
         t.setGravity(Gravity.CENTER);
-        t.setTextColor(on ? GREEN : Color.DKGRAY);
+        t.setTextColor(on ? ORANGE : Color.DKGRAY);
         t.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-        t.setBackground(box(t, Color.WHITE, 18, on ? GREEN : Color.LTGRAY));
+        t.setBackground(box(t, Color.WHITE, 18, on ? ORANGE : Color.LTGRAY));
         t.setPadding(dp(t, 14), dp(t, 6), dp(t, 14), dp(t, 6));
         t.setOnClickListener(v -> click.run());
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);

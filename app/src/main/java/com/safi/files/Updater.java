@@ -18,7 +18,7 @@ import java.util.function.Consumer;
 final class Updater {
     private static boolean downloading;
 
-    private static final int GREY = Color.rgb(228, 228, 228), RED = Color.rgb(200, 30, 30);
+    private static final int GREY = Color.rgb(228, 228, 228);
 
     /** زر فيه دائرة تدور ونص: كل النتيجة تظهر داخله. */
     static final class Btn extends LinearLayout {
@@ -29,17 +29,16 @@ final class Updater {
         Btn(Activity a) {
             super(a);
             setGravity(Gravity.CENTER);
-            setPadding(Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9));
+            setMinimumHeight(Ui.dp(this, 40));
             spin = new ProgressBar(a);
             addView(spin, new LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
             label = new TextView(a);
-            label.setTextSize(15);
+            label.setTextSize(13);
+            label.setSingleLine(true);
             label.setTypeface(Typeface.DEFAULT_BOLD);
             label.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
             addView(label);
-            LayoutParams p = new LayoutParams(0, -2, 1);
-            p.setMargins(Ui.dp(this, 3), Ui.dp(this, 2), Ui.dp(this, 3), Ui.dp(this, 4));
-            setLayoutParams(p);
+            setLayoutParams(new LayoutParams(0, -1, 1));
         }
 
         void show(String text, int color, boolean spinning) {
@@ -50,7 +49,7 @@ final class Updater {
             label.setTextColor(ink);
             spin.setIndeterminateTintList(ColorStateList.valueOf(ink));
             spin.setVisibility(spinning ? VISIBLE : GONE);
-            setBackground(Ui.box(this, color, 6, 0));
+            setBackgroundColor(color);
             setEnabled(!spinning);
         }
 
@@ -60,7 +59,11 @@ final class Updater {
     /** «تحديث الصفحات»: reload يستدعي done عند انتهائه. و«تحديث التطبيق» في الصفحة الأولى فقط. */
     static LinearLayout bar(Activity a, Consumer<Runnable> reload) {
         LinearLayout row = new LinearLayout(a);
-        row.setPadding(Ui.dp(row, 9), 0, Ui.dp(row, 9), 0);
+        row.setBackground(Ui.box(row, GREY, 8, 0));
+        row.setClipToOutline(true);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, Ui.dp(row, 40));
+        size.setMargins(Ui.dp(row, 12), 0, Ui.dp(row, 12), Ui.dp(row, 8));
+        row.setLayoutParams(size);
         Btn page = new Btn(a);
         Runnable idle = () -> page.show("⟳ تحديث الصفحات", GREY, false);
         idle.run();
@@ -91,7 +94,7 @@ final class Updater {
     /** tap = ضغط المستخدم الزر: إن وُجد إصدار أحدث نُزّل مباشرة. */
     static void check(Activity a, Btn button, boolean tap) {
         if (BuildConfig.REPO.isEmpty() || downloading) return;
-        if (tap) button.show("جارٍ البحث…", GREY, true);
+        if (tap) button.show("جارٍ البحث…", Ui.ORANGE, true);
         new Thread(() -> {
             try {
                 int latest = latest();
@@ -104,14 +107,14 @@ final class Updater {
                         } else paint(button, Ui.GREEN, BuildConfig.VERSION_CODE);
                         return;
                     }
-                    paint(button, RED, latest);
+                    paint(button, Ui.PINK, latest);
                     if (tap && !a.isFinishing())
                         download(a, button, latest, "https://github.com/" + BuildConfig.REPO
                                 + "/releases/download/v" + latest + "/app-debug.apk");
                 });
             } catch (Exception e) {
                 if (tap) a.runOnUiThread(() -> {
-                    button.show("تعذر الاتصال", RED, false);
+                    button.show("تعذر الاتصال", Ui.PINK, false);
                     button.then(() -> paint(button, Ui.GREEN, BuildConfig.VERSION_CODE));
                 });
             }
@@ -149,7 +152,7 @@ final class Updater {
     private static void download(Activity a, Btn button, int number, String url) {
         if (downloading) return;
         downloading = true;
-        button.show("جارٍ التنزيل…", RED, true);
+        button.show("جارٍ التنزيل…", Ui.ORANGE, true);
         new Thread(() -> {
             File apk = new File(a.getExternalCacheDir(), "update.apk");
             try {
@@ -164,7 +167,7 @@ final class Updater {
                         int percent = total > 0 ? (int) (done * 100 / total) : -1;
                         if (percent != shown) {
                             shown = percent;
-                            a.runOnUiThread(() -> button.show("جارٍ التنزيل " + percent + "%", RED, true));
+                            a.runOnUiThread(() -> button.show("جارٍ التنزيل " + percent + "%", Ui.ORANGE, true));
                         }
                     }
                 }
@@ -172,14 +175,14 @@ final class Updater {
                 apk.delete();
                 downloading = false;
                 a.runOnUiThread(() -> {
-                    button.show("تعذر التنزيل، أعد الضغط", RED, false);
-                    button.then(() -> paint(button, RED, number));
+                    button.show("تعذر التنزيل، أعد الضغط", Ui.PINK, false);
+                    button.then(() -> paint(button, Ui.PINK, number));
                 });
                 return;
             }
             downloading = false;
             a.runOnUiThread(() -> {
-                paint(button, RED, number);
+                paint(button, Ui.PINK, number);
                 a.startActivity(new Intent(Intent.ACTION_VIEW)
                         .setDataAndType(OpenProvider.uriFor(apk), "application/vnd.android.package-archive")
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));

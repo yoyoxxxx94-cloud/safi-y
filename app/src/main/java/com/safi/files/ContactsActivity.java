@@ -222,7 +222,7 @@ public class ContactsActivity extends Activity {
             line.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
             if (!dups && repeated.contains(e.id)) {
                 TextView tag = Ui.text(ContactsActivity.this, "مكرر", 13);
-                tag.setTextColor(Color.rgb(200, 30, 30));
+                tag.setTextColor(Ui.PINK);
                 line.addView(tag);
             }
             line.setOnClickListener(v -> {
