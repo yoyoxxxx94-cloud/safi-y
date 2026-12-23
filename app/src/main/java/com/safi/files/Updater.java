@@ -1,0 +1,108 @@
+package com.safi.files;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.widget.TextView;
+import android.widget.Toast;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URL;
+
+/** يفحص آخر إصدار منشور في GitHub وينزله، والتثبيت يؤكده المستخدم في شاشة أندرويد. */
+final class Updater {
+    private static String newUrl;   // رابط الإصدار الأحدث إن وجد
+
+    /** مربع رقم الإصدار. رمادي حتى يتم التحقق. */
+    static TextView badge(Activity a) {
+        TextView t = new TextView(a);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(18);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        paint(t, Color.GRAY, BuildConfig.VERSION_CODE);
+        t.setOnClickListener(v -> {
+            if (newUrl != null) download(a, newUrl);
+            else check(a, t, true);
+        });
+        return t;
+    }
+
+    private static void paint(TextView t, int color, int number) {
+        GradientDrawable square = new GradientDrawable();
+        square.setColor(color);
+        square.setCornerRadius(8 * t.getResources().getDisplayMetrics().density);
+        t.setBackground(square);
+        t.setText(String.valueOf(number));
+        t.setContentDescription("رقم الإصدار " + number);
+    }
+
+    private static HttpURLConnection connect(String url) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(30000);
+        if (c.getResponseCode() != 200) throw new IOException("HTTP " + c.getResponseCode());
+        return c;
+    }
+
+    static void check(Activity a, TextView badge, boolean tell) {
+        if (BuildConfig.REPO.isEmpty()) {
+            if (tell) toast(a, "التحديث يعمل بعد بناء التطبيق على GitHub");
+            return;
+        }
+        new Thread(() -> {
+            try (InputStream in = connect("https://api.github.com/repos/" + BuildConfig.REPO
+                    + "/releases/latest").getInputStream()) {
+                JSONObject release = new JSONObject(new String(bytes(in), "UTF-8"));
+                int latest = Core.release(release.getString("tag_name"));
+                if (latest == 0) throw new IOException("tag");
+                String url = latest > BuildConfig.VERSION_CODE ? release.getJSONArray("assets")
+                        .getJSONObject(0).getString("browser_download_url") : null;
+                a.runOnUiThread(() -> {
+                    newUrl = url;
+                    if (url != null) paint(badge, Color.rgb(200, 30, 30), latest);
+                    else paint(badge, Color.rgb(20, 140, 60), BuildConfig.VERSION_CODE);
+                    if (tell) toast(a, url != null ? "يوجد تحديث، اضغط المربع الأحمر" : "أنت على آخر إصدار");
+                });
+            } catch (Exception e) {
+                a.runOnUiThread(() -> {
+                    paint(badge, Color.GRAY, BuildConfig.VERSION_CODE);
+                    if (tell) toast(a, "تعذر التحقق، تأكد من الإنترنت");
+                });
+            }
+        }).start();
+    }
+
+    private static void download(Activity a, String url) {
+        toast(a, "جارٍ التنزيل…");
+        new Thread(() -> {
+            File apk = new File(a.getExternalCacheDir(), "update.apk");
+            try (InputStream in = connect(url).getInputStream();
+                 OutputStream out = new FileOutputStream(apk)) {
+                byte[] buf = new byte[1 << 16];
+                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            } catch (Exception e) {
+                apk.delete();
+                a.runOnUiThread(() -> toast(a, "تعذر التنزيل"));
+                return;
+            }
+            a.runOnUiThread(() -> a.startActivity(new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(OpenProvider.uriFor(apk), "application/vnd.android.package-archive")
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
+        }).start();
+    }
+
+    private static byte[] bytes(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        return out.toByteArray();
+    }
+
+    private static void toast(Activity a, String s) { Toast.makeText(a, s, Toast.LENGTH_LONG).show(); }
+}

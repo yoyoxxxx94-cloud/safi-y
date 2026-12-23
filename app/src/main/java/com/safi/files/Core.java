@@ -1,0 +1,146 @@
+package com.safi.files;
+
+import java.io.*;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.*;
+
+/** منطق الفحص والمكرر والسلة، بلا أي اعتماد على أندرويد. */
+final class Core {
+    static final String TRASH = "SafiTrash";
+
+    static final class Item {
+        final File file; final long size, time;
+        Item(File f) { file = f; size = f.length(); time = f.lastModified(); }
+    }
+
+    static String type(String name) {
+        String e = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        switch (e) {
+            case "jpg": case "jpeg": case "png": case "gif": case "webp": case "bmp": case "heic": return "IMG";
+            case "pdf": return "PDF";
+            case "doc": case "docx": return "DOC";
+            case "xls": case "xlsx": case "csv": return "XLS";
+            case "ppt": case "pptx": return "PPT";
+            case "html": case "htm": return "HTML";
+            case "txt": return "TXT";
+            case "ofd": return "OFD";
+            default: return "OTHER";
+        }
+    }
+
+    /** الملفات المدعومة فقط. تُتجاوز المجلدات المخفية والروابط ومجلد Android والسلة. */
+    static List<Item> scan(File root) {
+        List<Item> out = new ArrayList<>();
+        Deque<File> stack = new ArrayDeque<>();
+        stack.push(root);
+        while (!stack.isEmpty()) {
+            File[] kids = stack.pop().listFiles();
+            if (kids == null) continue;
+            for (File f : kids) {
+                String n = f.getName();
+                if (n.startsWith(".") || Files.isSymbolicLink(f.toPath())) continue;
+                if (f.isDirectory()) {
+                    boolean atRoot = root.equals(f.getParentFile());
+                    if (!(atRoot && (n.equals("Android") || n.equals(TRASH)))) stack.push(f);
+                } else if (!type(n).equals("OTHER")) out.add(new Item(f));
+            }
+        }
+        return out;
+    }
+
+    static String hash(File f) throws IOException {
+        try (InputStream in = new FileInputStream(f)) {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[1 << 16];
+            for (int n; (n = in.read(buf)) > 0; ) md.update(buf, 0, n);
+            StringBuilder s = new StringBuilder();
+            for (byte b : md.digest()) s.append(String.format("%02x", b & 0xff));
+            return s.toString();
+        } catch (java.security.NoSuchAlgorithmException e) { throw new IOException(e); }
+    }
+
+    /** مجموعات الملفات المتطابقة محتوى. الأقدم أولًا في كل مجموعة. */
+    static List<List<Item>> duplicates(List<Item> items) {
+        Map<Long, List<Item>> bySize = new HashMap<>();
+        for (Item i : items)
+            if (i.size > 0) bySize.computeIfAbsent(i.size, k -> new ArrayList<>()).add(i);
+        List<List<Item>> out = new ArrayList<>();
+        for (List<Item> same : bySize.values()) {
+            if (same.size() < 2) continue;
+            Map<String, List<Item>> byHash = new HashMap<>();
+            for (Item i : same) {
+                try { byHash.computeIfAbsent(hash(i.file), k -> new ArrayList<>()).add(i); }
+                catch (IOException unreadable) { /* لا نحكم على ملف لا يُقرأ */ }
+            }
+            for (List<Item> g : byHash.values())
+                if (g.size() > 1) {
+                    g.sort(Comparator.<Item>comparingLong(i -> i.time)
+                            .thenComparingInt(i -> i.file.getPath().length()));
+                    out.add(g);
+                }
+        }
+        out.sort((a, b) -> Long.compare(b.get(0).size * (b.size() - 1), a.get(0).size * (a.size() - 1)));
+        return out;
+    }
+
+    /** يتأكد لحظة الحذف أن نسخة مطابقة غير محددة ما زالت موجودة. */
+    static boolean safeToRemove(Item item, List<Item> group, Set<File> selected) {
+        try {
+            String h = hash(item.file);
+            for (Item other : group)
+                if (!selected.contains(other.file) && other.file.isFile() && hash(other.file).equals(h))
+                    return true;
+        } catch (IOException e) { return false; }
+        return false;
+    }
+
+    /** يوحد كتابة الرقم: 0501234567 و +966501234567 و ٠٥٠١٢٣٤٥٦٧ رقم واحد. "" إن كان قصيرًا. */
+    static String phoneKey(String number) {
+        StringBuilder d = new StringBuilder();
+        for (char c : number.toCharArray())
+            if (Character.isDigit(c)) d.append(Character.digit(c, 10));
+        if (d.length() < 7) return "";
+        return d.length() > 9 ? d.substring(d.length() - 9) : d.toString();
+    }
+
+    /** true إن بقيت في كل مجموعة مكررة جهة اتصال واحدة على الأقل غير محددة. */
+    static boolean keepsOne(Collection<? extends Set<Long>> groups, Set<Long> selected) {
+        for (Set<Long> g : groups)
+            if (selected.containsAll(g)) return false;
+        return true;
+    }
+
+    /** رقم الإصدار من وسم مثل v12، أو 0 إن لم يكن صالحًا. */
+    static int release(String tag) {
+        return tag.matches("v\\d{1,9}") ? Integer.parseInt(tag.substring(1)) : 0;
+    }
+
+    /** اسم غير مستعمل، حتى لا يُكتب فوق ملف موجود. */
+    static File free(File wanted) {
+        File f = wanted;
+        String n = wanted.getName();
+        int dot = n.lastIndexOf('.');
+        String base = dot > 0 ? n.substring(0, dot) : n, ext = dot > 0 ? n.substring(dot) : "";
+        for (int k = 2; f.exists(); k++) f = new File(wanted.getParentFile(), base + " (" + k + ")" + ext);
+        return f;
+    }
+
+    /** ينقل إلى السلة ويعيد الملف الجديد، أو null إن تعذر. */
+    static File trash(File root, File f) {
+        File dir = new File(root, TRASH);
+        if (!dir.isDirectory() && !dir.mkdirs()) return null;
+        try { new File(dir, ".nomedia").createNewFile(); } catch (IOException ignored) { }
+        String name = f.getName();
+        if (name.length() > 80) name = name.substring(name.length() - 80);
+        File to = free(new File(dir, System.currentTimeMillis() + "__" + name));
+        return f.renameTo(to) ? to : null;
+    }
+
+    static File restore(File trashed, File original) {
+        File parent = original.getParentFile();
+        if (!parent.isDirectory() && !parent.mkdirs()) return null;
+        File to = free(original);
+        return trashed.renameTo(to) ? to : null;
+    }
+}

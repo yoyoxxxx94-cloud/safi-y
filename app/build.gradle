@@ -1,0 +1,31 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.safi.files'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.safi.files'
+        minSdk 26
+        targetSdk 34
+        def run = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
+        versionCode run
+        versionName "1.${run}"
+        buildConfigField 'String', 'REPO', "\"${System.getenv('GITHUB_REPOSITORY') ?: ''}\""
+    }
+    buildFeatures { buildConfig true }
+    // مفتاح توقيع ثابت: بدونه لا يقبل أندرويد تثبيت التحديث فوق النسخة القديمة
+    def key = System.getenv('SIGNING_KEY_FILE')
+    if (key) {
+        signingConfigs {
+            debug {
+                storeFile file(key)
+                storePassword System.getenv('SIGNING_PASSWORD')
+                keyAlias 'safi'
+                keyPassword System.getenv('SIGNING_PASSWORD')
+            }
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
