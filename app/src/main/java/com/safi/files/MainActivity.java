@@ -15,6 +15,7 @@ import android.graphics.Matrix;
 import android.graphics.Typeface;
 import android.graphics.pdf.PdfRenderer;
 import android.media.ExifInterface;
+import android.media.MediaMetadataRetriever;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -37,7 +38,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private static final String[][] MORE = {{"DOC", "ملفات Word"}, {"XLS", "ملفات Excel"},
+    private static final String[][] MORE = {{"VID", "الفيديو"}, {"DOC", "ملفات Word"}, {"XLS", "ملفات Excel"},
             {"PPT", "عروض PowerPoint"}, {"HTML", "ملفات HTML"}, {"TXT", "ملفات TXT"},
             {"OFD", "ملفات OFD"}, {"BIN", "السلة: استعراض وتحديد وحذف"}};
 
@@ -245,7 +246,7 @@ public class MainActivity extends Activity {
         filters.removeAllViews();
         if (!tab.equals("MORE")) {
             if (!tab.equals("BIN"))
-                filters.addView(Ui.segment(this, tab.equals("IMG") ? "كل الصور" : "كل الملفات", "المكررة", dups,
+                filters.addView(Ui.segment(this, tab.equals("IMG") ? "كل الصور" : tab.equals("VID") ? "كل الفيديو" : "كل الملفات", "المكررة", dups,
                         on -> { dups = on; selected.clear(); show(); }));
             LinearLayout chips = new LinearLayout(this);
             chips.setPadding(dp(8), 0, dp(8), 0);
@@ -295,7 +296,7 @@ public class MainActivity extends Activity {
                     for (File f : kids) if (f.isFile() && !f.getName().equals(".nomedia")) visible.add(new Core.Item(f));
             } else visible.addAll(ofType(tab));
             visible.sort(sorting());
-            if (tab.equals("IMG")) {   // معرض: عنوان لكل يوم ثم شبكة
+            if (tab.equals("IMG") || tab.equals("VID")) {   // معرض: عنوان لكل يوم ثم شبكة
                 Map<String, List<Core.Item>> days = new LinkedHashMap<>();
                 for (Core.Item i : visible)
                     days.computeIfAbsent(order == 2 ? "الأكبر أولًا" : day(i.time), k -> new ArrayList<>()).add(i);
@@ -309,7 +310,7 @@ public class MainActivity extends Activity {
     }
 
     private void addRows(List<Core.Item> items) {
-        if (tab.equals("IMG") || tab.equals("PDF")) addGrid(items);
+        if (tab.equals("IMG") || tab.equals("PDF") || tab.equals("VID")) addGrid(items);
         else rows.addAll(items);
     }
 
@@ -388,7 +389,7 @@ public class MainActivity extends Activity {
         ClipData clip = ClipData.newRawUri("", uris.get(0));
         for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
         Intent send = new Intent(Intent.ACTION_SEND_MULTIPLE)
-                .setType(tab.equals("IMG") ? "image/*" : "*/*")
+                .setType(tab.equals("IMG") ? "image/*" : tab.equals("VID") ? "video/*" : "*/*")
                 .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         send.setClipData(clip);
@@ -535,6 +536,18 @@ public class MainActivity extends Activity {
                 m.postRotate(degrees);
                 return Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
             }
+            if (type.equals("VID")) {
+                MediaMetadataRetriever video = new MediaMetadataRetriever();
+                try {
+                    video.setDataSource(f.getPath());
+                    Bitmap frame = video.getFrameAtTime();
+                    if (frame == null) return null;
+                    int height = Math.max(1, width * frame.getHeight() / frame.getWidth());
+                    return Bitmap.createScaledBitmap(frame, width, height, true);
+                } finally {
+                    video.release();
+                }
+            }
             if (type.equals("PDF")) {
                 try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
                      PdfRenderer pdf = new PdfRenderer(fd);
@@ -599,7 +612,7 @@ public class MainActivity extends Activity {
         Bitmap have = cache.get(key);
         if (have != null) { image.setImageBitmap(have); return; }
         String type = Core.type(item.file.getName());
-        boolean drawable = type.equals("IMG") || type.equals("PDF");
+        boolean drawable = type.equals("IMG") || type.equals("PDF") || type.equals("VID");
         if (drawable) image.setImageDrawable(null);
         else image.setImageResource(android.R.drawable.ic_menu_agenda);
         if (drawable)
@@ -704,7 +717,8 @@ public class MainActivity extends Activity {
                 int inner = side - 2 * gap;
                 frame.setLayoutParams(new LinearLayout.LayoutParams(inner, doc ? inner * 4 / 3 : inner));
                 TextView name = (TextView) cell.getChildAt(1);
-                name.setVisibility(doc ? View.VISIBLE : View.GONE);
+                boolean video = tab.equals("VID");
+                name.setVisibility(doc || video ? View.VISIBLE : View.GONE);
                 ImageView image = (ImageView) frame.getChildAt(0);
                 if (k >= items.length) {
                     cell.setVisibility(View.INVISIBLE);
@@ -713,7 +727,7 @@ public class MainActivity extends Activity {
                 }
                 Core.Item item = items[k];
                 cell.setVisibility(View.VISIBLE);
-                name.setText(item.file.getName());
+                name.setText(video ? "▶ " + size(item.size) : item.file.getName());
                 image.setScaleType(doc ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
                 image.setBackground(doc ? Ui.box(image, Color.WHITE, 6, Color.LTGRAY)
                         : Ui.box(image, Color.rgb(225, 225, 225), 0, 0));

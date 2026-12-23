@@ -18,6 +18,7 @@ final class Core {
         String e = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
         switch (e) {
             case "jpg": case "jpeg": case "png": case "gif": case "webp": case "bmp": case "heic": return "IMG";
+            case "mp4": case "mkv": case "mov": case "avi": case "3gp": case "webm": case "m4v": return "VID";
             case "pdf": return "PDF";
             case "doc": case "docx": return "DOC";
             case "xls": case "xlsx": case "csv": return "XLS";
