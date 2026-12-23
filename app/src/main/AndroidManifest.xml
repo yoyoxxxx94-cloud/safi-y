@@ -23,6 +23,10 @@
             </intent-filter>
         </activity>
         <activity android:name=".ContactsActivity" android:exported="false" />
+        <activity
+            android:name=".ViewerActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
+            android:exported="false" />
         <provider
             android:name=".OpenProvider"
             android:authorities="com.safi.files.open"

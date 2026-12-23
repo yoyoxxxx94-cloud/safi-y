@@ -118,6 +118,7 @@ public class MainActivity extends Activity {
     private File root;
     private SharedPreferences bin;                 // اسم الملف في السلة -> مساره الأصلي
     private SharedPreferences view;                // تفضيلات العرض
+    private SharedPreferences opened;              // كم مرة فُتح كل ملف
     private List<Core.Item> all = new ArrayList<>();
     private final Map<String, List<List<Core.Item>>> found = new HashMap<>();   // المكرر لكل نوع
     private static final int IMAGE_COLUMNS = 4;
@@ -140,6 +141,7 @@ public class MainActivity extends Activity {
         root = Environment.getExternalStorageDirectory();
         bin = getSharedPreferences("bin", Context.MODE_PRIVATE);
         view = getSharedPreferences("view", Context.MODE_PRIVATE);
+        opened = getSharedPreferences("opened", Context.MODE_PRIVATE);
         columns = view.getInt("columns", 3);
         String asked = getIntent().getStringExtra("page");
         if (asked != null) tab = asked;
@@ -230,6 +232,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         Updater.check(this, update, false);
+        adapter.notifyDataSetChanged();
         if (!allowed()) status.setText("اضغط «تحديث» لمنح إذن الملفات");
         else if (!scanned) scan();
     }
@@ -638,30 +641,29 @@ public class MainActivity extends Activity {
         return null;
     }
 
+    /** يسجل أنك فتحت الملف، ثم يعرضه داخل التطبيق إن أمكن. */
     private void preview(Core.Item item) {
+        if (tab.equals("BIN")) { toast("استرجع الملف لفتحه"); return; }
+        String key = item.file.getPath() + ":" + item.size;
+        opened.edit().putInt(key, opened.getInt(key, 0) + 1)
+                .putLong("t:" + key, System.currentTimeMillis()).apply();
+        adapter.notifyDataSetChanged();
         String type = Core.type(item.file.getName());
-        if (!tab.equals("BIN") && isZip(item.file)) { showZip(item); return; }
-        if (tab.equals("BIN") || !(type.equals("IMG") || type.equals("PDF"))) {
-            if (tab.equals("BIN")) toast("استرجع الملف لفتحه");
-            else open(item.file);
-            return;
-        }
-        int width = Math.min(1200, getResources().getDisplayMetrics().widthPixels);
-        thumbs.execute(() -> {
-            Bitmap b = picture(item.file, width);
-            runOnUiThread(() -> {
-                if (isFinishing()) return;
-                if (b == null) { toast("تعذرت المعاينة (قد يكون محميًا أو تالفًا)"); return; }
-                ImageView v = new ImageView(this);
-                v.setImageBitmap(b);
-                v.setAdjustViewBounds(true);
-                ScrollView s = new ScrollView(this);
-                s.addView(v);
-                new AlertDialog.Builder(this).setTitle(item.file.getName()).setView(s)
-                        .setPositiveButton("فتح", (d, w) -> open(item.file))
-                        .setNegativeButton("إغلاق", null).show();
-            });
-        });
+        if (isZip(item.file)) showZip(item);
+        else if (ViewerActivity.handles(type))
+            startActivity(new Intent(this, ViewerActivity.class).putExtra("path", item.file.getPath()));
+        else open(item.file);
+    }
+
+    private int times(Core.Item item) { return opened.getInt(item.file.getPath() + ":" + item.size, 0); }
+
+    /** مثل: ✅ فتحته 3 مرات • قبل قليل. "" إن لم يُفتح. */
+    private String mark(Core.Item item) {
+        int n = times(item);
+        if (n == 0) return "";
+        String text = "✅ فتحته" + (n == 1 ? "" : n == 2 ? " مرتين" : " " + n + (n <= 10 ? " مرات" : " مرة"));
+        long last = opened.getLong("t:" + item.file.getPath() + ":" + item.size, 0);
+        return System.currentTimeMillis() - last < 10 * 60 * 1000 ? text + " • قبل قليل" : text;
     }
 
     private void open(File f) {
@@ -777,6 +779,12 @@ public class MainActivity extends Activity {
                     expand.setBackgroundColor(Color.argb(110, 0, 0, 0));
                     expand.setPadding(dp(8), dp(2), dp(8), dp(2));
                     frame.addView(expand, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
+                    TextView seen = text("", 13);
+                    seen.setTextColor(Color.WHITE);
+                    seen.setTypeface(Typeface.DEFAULT_BOLD);
+                    seen.setBackground(Ui.box(seen, Ui.GREEN, 10, 0));
+                    seen.setPadding(dp(6), dp(1), dp(6), dp(1));
+                    frame.addView(seen, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
                     cell.addView(frame);
                     TextView name = text("", 12);
                     name.setGravity(Gravity.CENTER);
@@ -812,6 +820,10 @@ public class MainActivity extends Activity {
                         : Ui.box(image, Color.rgb(225, 225, 225), 0, 0));
                 image.setPadding(doc ? dp(3) : 0, doc ? dp(3) : 0, doc ? dp(3) : 0, doc ? dp(3) : 0);
                 thumbnail(image, item, inner);
+                TextView seen = (TextView) frame.getChildAt(3);
+                int count = times(item);
+                seen.setVisibility(count == 0 ? View.GONE : View.VISIBLE);
+                seen.setText(count > 1 ? "✓ " + count : "✓");
                 boolean selecting = !selected.isEmpty();
                 CheckBox box = (CheckBox) frame.getChildAt(1);
                 box.setVisibility(selecting ? View.VISIBLE : View.GONE);
@@ -859,8 +871,9 @@ public class MainActivity extends Activity {
                 name = name.replaceFirst("^\\d+__", "");
             }
             String details = name + "\n" + size(item.size) + "\n" + where.replace(root.getPath(), "الذاكرة");
+            if (!mark(item).isEmpty()) details = mark(item) + "\n" + details;
             TextView label = (TextView) line.getChildAt(2);
-            label.setMaxLines(6);
+            label.setMaxLines(7);
             label.setTag(item.file.getPath());
             if (isZip(item.file)) {
                 String known = inside.get(item.file.getPath() + item.time);
