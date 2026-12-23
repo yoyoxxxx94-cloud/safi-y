@@ -168,7 +168,8 @@ final class Archive {
     }
 
     /** يجمع الملفات في ملف ZIP واحد، أو أكثر إن تجاوز الحد. */
-    static Packed pack(File root, List<File> files, String name, long limit) throws IOException {
+    static Packed pack(File root, List<File> files, String name, long limit,
+            java.util.function.IntConsumer progress) throws IOException {
         File out = new File(new File(root, DIR), OUT);
         clear(out);
         if (!out.isDirectory() && !out.mkdirs()) throw new IOException("mkdir");
@@ -199,7 +200,7 @@ final class Archive {
                 for (File f : groups.get(k)) {
                     z.putNextEntry(new ZipEntry(key(f)));
                     Files.copy(f.toPath(), z);
-                    result.count++;
+                    progress.accept(++result.count);
                 }
             }
             result.parts.add(zip);

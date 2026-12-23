@@ -52,11 +52,11 @@ final class Ui {
 
     /** شريط الأرشيف البارز أعلى الصفحات. */
     static TextView archiveBar(Activity a) {
-        TextView t = text(a, "", 19);
+        TextView t = text(a, "", 18);
         t.setGravity(Gravity.CENTER);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(Color.WHITE);
-        t.setBackground(box(t, GREEN, 14, 0));
+        t.setTextColor(Color.BLACK);
+        t.setBackground(box(t, Color.rgb(214, 214, 214), 0, Color.rgb(90, 90, 90)));
         t.setPadding(dp(t, 12), dp(t, 12), dp(t, 12), dp(t, 12));
         t.setOnClickListener(v -> a.startActivity(new android.content.Intent(a, ArchiveActivity.class)));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
@@ -68,7 +68,7 @@ final class Ui {
 
     static void count(TextView bar) {
         int n = Archive.count(android.os.Environment.getExternalStorageDirectory());
-        bar.setText("🗄  الأرشيف" + (n > 0 ? "  (" + n + ")" : ""));
+        bar.setText("أرشيف • حذف • استيراد • تصدير" + (n > 0 ? "  (" + n + ")" : ""));
     }
 
     /** مفتاح من خيارين: الكل | المكررة. */

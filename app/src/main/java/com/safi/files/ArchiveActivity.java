@@ -32,7 +32,7 @@ public class ArchiveActivity extends Activity {
     /** تطلب من صفحة الملفات إعادة الفحص بعد الاسترجاع. */
     static boolean changed;
     private static final String[] TELEGRAM = {
-            "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram"};
+            "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram", "org.telegram.plus"};
 
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private final Map<String, List<File>> kinds = new LinkedHashMap<>();
@@ -190,7 +190,7 @@ public class ArchiveActivity extends Activity {
                     : selected.isEmpty() ? total + " ملف. اضغط الصنف لعرضه"
                     : "تم تحديد " + selected.size() + " • " + size(chosen()));
         actions.removeAllViews();
-        if (selected.isEmpty() || busy) return;
+        if (kinds.isEmpty()) return;
         actions.addView(button("تصدير إلى تليجرام", this::send));
         actions.addView(button("استرجاع", this::restore));
         actions.addView(button("حذف نهائي", this::delete));
@@ -199,7 +199,11 @@ public class ArchiveActivity extends Activity {
     private Button button(String label, Runnable click) {
         Button b = new Button(this);
         b.setText(label);
-        b.setOnClickListener(v -> click.run());
+        b.setEnabled(!busy);   // ثابتة لا تختفي
+        b.setOnClickListener(v -> {
+            if (selected.isEmpty()) message("حدد أولًا: علامة صح على «تحديد الكل» أو على صنف.");
+            else click.run();
+        });
         return b;
     }
 
@@ -241,12 +245,21 @@ public class ArchiveActivity extends Activity {
         }
         String name = "أرشيف صافي " + new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
         start("جارٍ تجهيز الملف…");
+        AlertDialog wait = new AlertDialog.Builder(this)
+                .setMessage("جارٍ التجهيز 0 من " + files.size() + "\nلا تغلق التطبيق، ثم يُفتح تليجرام.")
+                .setCancelable(false).show();
+        wait.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         work.execute(() -> {
             Archive.Packed packed = null;
-            try { packed = Archive.pack(root, files, name, Archive.PART); }
-            catch (IOException failed) { Archive.clear(new File(root, Archive.DIR + "/" + Archive.OUT)); }
+            try {
+                packed = Archive.pack(root, files, name, Archive.PART, n -> runOnUiThread(() ->
+                        wait.setMessage("جارٍ التجهيز " + n + " من " + files.size()
+                                + "\nلا تغلق التطبيق، ثم يُفتح تليجرام.")));
+            } catch (Exception failed) { Archive.clear(new File(root, Archive.DIR + "/" + Archive.OUT)); }
             Archive.Packed done = packed;
             runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                wait.dismiss();
                 busy = false;
                 refresh();
                 if (done == null) { message("تعذر تجهيز الملف."); return; }

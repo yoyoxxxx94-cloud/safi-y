@@ -11,6 +11,7 @@
         <package android:name="org.telegram.messenger" />
         <package android:name="org.telegram.messenger.web" />
         <package android:name="org.thunderdog.challegram" />
+        <package android:name="org.telegram.plus" />
     </queries>
     <application
         android:label="صافي-Y"
