@@ -73,34 +73,6 @@ final class Updater {
         return c;
     }
 
-    static void check(Activity a, TextView badge, boolean tell) {
-        if (BuildConfig.REPO.isEmpty()) {
-            if (tell) toast(a, "التحديث يعمل بعد بناء التطبيق على GitHub");
-            return;
-        }
-        new Thread(() -> {
-            try (InputStream in = connect("https://api.github.com/repos/" + BuildConfig.REPO
-                    + "/releases/latest").getInputStream()) {
-                JSONObject release = new JSONObject(new String(bytes(in), "UTF-8"));
-                int latest = Core.release(release.getString("tag_name"));
-                if (latest == 0) throw new IOException("tag");
-                String url = latest > BuildConfig.VERSION_CODE ? release.getJSONArray("assets")
-                        .getJSONObject(0).getString("browser_download_url") : null;
-                a.runOnUiThread(() -> {
-                    newUrl = url;
-                    if (url != null) paint(badge, Color.rgb(200, 30, 30), latest);
-                    else paint(badge, Color.rgb(20, 140, 60), BuildConfig.VERSION_CODE);
-                    if (tell) toast(a, url != null ? "يوجد تحديث، اضغط المربع الأحمر" : "أنت على آخر إصدار");
-                });
-            } catch (Exception e) {
-                a.runOnUiThread(() -> {
-                    paint(badge, Color.GRAY, BuildConfig.VERSION_CODE);
-                    if (tell) toast(a, "تعذر التحقق، تأكد من الإنترنت");
-                });
-            }
-        }).start();
-    }
-
     private static void download(Activity a, String url) {
         if (downloading) return;
         downloading = true;
