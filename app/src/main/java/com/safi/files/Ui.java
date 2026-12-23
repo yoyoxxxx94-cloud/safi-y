@@ -14,8 +14,8 @@ import java.util.function.Consumer;
 /** عناصر الواجهة المشتركة بين الشاشتين. */
 final class Ui {
     static final int GREEN = Color.rgb(20, 146, 60);
-    private static final String[][] NAV = {{"IMG", "الصور"}, {"NUM", "الأرقام"}, {"PDF", "PDF"}, {"MORE", "المزيد"}};
-    private static final int[] ICONS = {R.drawable.nav_img, R.drawable.nav_num, R.drawable.nav_pdf, R.drawable.nav_more};
+    private static final String[][] NAV = {{"VID", "الفيديو"}, {"IMG", "الصور"}, {"NUM", "الأرقام"}, {"PDF", "PDF"}, {"MORE", "المزيد"}};
+    private static final int[] ICONS = {R.drawable.nav_vid, R.drawable.nav_img, R.drawable.nav_num, R.drawable.nav_pdf, R.drawable.nav_more};
 
     static int dp(View v, int n) { return Math.round(n * v.getResources().getDisplayMetrics().density); }
 

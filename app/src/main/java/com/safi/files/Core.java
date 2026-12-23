@@ -29,7 +29,7 @@ final class Core {
             case "xls": case "xlsx": case "csv": return "XLS";
             case "ppt": case "pptx": return "PPT";
             case "html": case "htm": return "HTML";
-            case "txt": return "TXT";
+            case "txt": case "md": return "TXT";
             case "ofd": return "OFD";
             case "mp3": case "m4a": case "wav": case "ogg": case "opus": case "aac": case "amr": case "flac": return "AUDIO";
             case "zip": case "rar": case "7z": case "tar": case "gz": return "ZIP";

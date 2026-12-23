@@ -43,14 +43,14 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     /** أقسام «المزيد»: الرمز، الاسم، شرح مبسط. */
     private static final String[][] MORE = {
-            {"VID", "الفيديو", "مقاطع مصورة، وهي غالبًا أكثر ما يملأ الذاكرة."},
+            {"DL", "التنزيلات", "كل ما في مجلد التنزيلات، مهما كان نوعه."},
             {"AUDIO", "الصوتيات", "أناشيد وشيلات وتسجيلات ومقاطع صوتية (mp3 وm4a وغيرها)."},
             {"DOC", "ملفات Word", "مستندات للكتابة: خطابات ونماذج ومذكرات."},
             {"XLS", "ملفات Excel", "جداول وحسابات وكشوف."},
             {"PPT", "عروض PowerPoint", "شرائح عرض تقديمي."},
             {"HTML", "ملفات HTML", "صفحات ويب أو برامج صغيرة تفتح في المتصفح."},
             {"MHT", "صفحات محفوظة MHT", "صفحات من الإنترنت حفظتها من كروم لقراءتها دون اتصال."},
-            {"TXT", "ملفات TXT", "نصوص بسيطة: ملاحظات أو نسخ من كلام."},
+            {"TXT", "ملفات نصية TXT وMD", "ملاحظات ونصوص بسيطة. وملفات MD مثل README تشرح البرامج والمشاريع."},
             {"ZIP", "ملفات مضغوطة ZIP", "حقيبة تجمع عدة ملفات. قد تكون مشروعًا أو نسخة احتياطية، فافتحها قبل حذفها."},
             {"APK", "تطبيقات APK", "ملفات تثبيت التطبيقات. بعد التثبيت لا تحتاجها غالبًا."},
             {"JSON", "ملفات JSON", "بيانات تحفظها التطبيقات، وكثير منها نسخ احتياطية. انتبه قبل حذفها."},
@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
     private final Set<File> selected = new HashSet<>();
     private final Deque<String> history = new ArrayDeque<>();
     private String tab = "IMG";
-    private int order;                             // 0 الأحدث، 1 الأقدم، 2 الأكبر
+    private int order;                             // 0 الأحدث، 1 الأقدم، 2 الأصغر، 3 الأكبر
     private int columns;                           // أعمدة PDF
     private boolean dups, busy, scanned;
     private LinearLayout filters, actions, navHolder;
@@ -287,19 +287,25 @@ public class MainActivity extends Activity {
 
     private List<Core.Item> ofType(String type) {
         List<Core.Item> out = new ArrayList<>();
+        boolean downloads = type.equals("DL");   // حسب المكان لا النوع
+        String folder = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                .getPath() + File.separator;
         for (Core.Item i : all)
-            if (Core.type(i.file.getName()).equals(type)) out.add(i);
+            if (downloads ? i.file.getPath().startsWith(folder) : Core.type(i.file.getName()).equals(type))
+                out.add(i);
         return out;
     }
 
     private Comparator<Core.Item> sorting() {
         if (order == 1) return (a, b) -> Long.compare(a.time, b.time);
-        if (order == 2) return (a, b) -> Long.compare(b.size, a.size);
+        if (order == 2) return (a, b) -> Long.compare(a.size, b.size);
+        if (order == 3) return (a, b) -> Long.compare(b.size, a.size);
         return (a, b) -> Long.compare(b.time, a.time);
     }
 
     private String name(String type) {
         if (type.equals("IMG")) return "الصور";
+        if (type.equals("VID")) return "الفيديو";
         if (type.equals("MORE")) return "المزيد";
         if (type.equals("BIN")) return "السلة";
         for (String[] m : MORE) if (m[0].equals(type)) return m[1];
@@ -309,7 +315,7 @@ public class MainActivity extends Activity {
     /** يعيد بناء العنوان والمرشحات والقائمة. */
     private void show() {
         title.setText(name(tab));
-        boolean section = tab.equals("IMG") || tab.equals("PDF");
+        boolean section = tab.equals("VID") || tab.equals("IMG") || tab.equals("PDF");
         navHolder.removeAllViews();
         navHolder.addView(Ui.nav(this, section ? tab : "MORE", this::go), new LinearLayout.LayoutParams(-1, -2));
 
@@ -325,7 +331,7 @@ public class MainActivity extends Activity {
                         on -> { dups = on; selected.clear(); show(); }));
             LinearLayout chips = new LinearLayout(this);
             chips.setPadding(dp(8), 0, dp(8), 0);
-            String[] orders = {"الأحدث", "الأقدم", "الأكبر"};
+            String[] orders = {"الأحدث", "الأقدم", "الأصغر", "الأكبر"};
             for (int k = 0; k < orders.length; k++) {
                 int which = k;
                 chips.addView(Ui.chip(this, orders[k], order == k, () -> { order = which; show(); }));
@@ -351,6 +357,7 @@ public class MainActivity extends Activity {
         if (tab.equals("MORE")) {
             counts.clear();
             for (Core.Item i : all) counts.merge(Core.type(i.file.getName()), 1, Integer::sum);
+            if (!ofType("DL").isEmpty()) counts.put("DL", ofType("DL").size());
             for (String[] m : MORE)
                 if (m[0].equals("BIN") || counts.containsKey(m[0])) rows.add(m);
         } else if (dups) {
@@ -377,7 +384,7 @@ public class MainActivity extends Activity {
             if (tab.equals("IMG") || tab.equals("VID")) {   // معرض: عنوان لكل يوم ثم شبكة
                 Map<String, List<Core.Item>> days = new LinkedHashMap<>();
                 for (Core.Item i : visible)
-                    days.computeIfAbsent(order == 2 ? "الأكبر أولًا" : day(i.time), k -> new ArrayList<>()).add(i);
+                    days.computeIfAbsent(order == 2 ? "الأصغر أولًا" : order == 3 ? "الأكبر أولًا" : day(i.time), k -> new ArrayList<>()).add(i);
                 for (Map.Entry<String, List<Core.Item>> d : days.entrySet()) {
                     rows.add(new Header(d.getKey(), d.getValue()));
                     addGrid(d.getValue());
