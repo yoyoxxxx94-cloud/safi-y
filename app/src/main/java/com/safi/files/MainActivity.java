@@ -64,6 +64,7 @@ public class MainActivity extends Activity {
     private boolean dups, busy, scanned;
     private LinearLayout filters, actions, navHolder;
     private TextView title, status, cancel, update;
+    private CheckBox everything;
     private final BaseAdapter adapter = new Rows();
 
     @Override protected void onCreate(Bundle b) {
@@ -96,6 +97,15 @@ public class MainActivity extends Activity {
 
         LinearLayout info = new LinearLayout(this);
         info.setGravity(Gravity.CENTER_VERTICAL);
+        everything = new CheckBox(this);
+        everything.setText("تحديد الكل");
+        everything.setOnClickListener(v -> {
+            selected.clear();
+            if (everything.isChecked())
+                for (Core.Item i : visible) selected.add(i.file);
+            refresh();
+        });
+        info.addView(everything);
         status = text("", 14);
         info.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
         cancel = Ui.chip(this, "إلغاء", false, () -> { selected.clear(); refresh(); });
@@ -325,13 +335,15 @@ public class MainActivity extends Activity {
             status.setText(selecting ? "تم تحديد " + selected.size()
                     : tab.equals("MORE") ? "" : visible.size() + " ملف");
 
+        // في المكرر يُستعمل «حدد النسخ الزائدة» حتى تبقى نسخة
+        everything.setVisibility(tab.equals("MORE") || dups || visible.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean whole = !visible.isEmpty();
+        for (Core.Item i : visible) whole &= selected.contains(i.file);
+        everything.setChecked(whole);
+
         actions.removeAllViews();
         if (tab.equals("MORE")) return;
         if (tab.equals("BIN")) {
-            if (!visible.isEmpty()) actions.addView(button("تحديد الكل", v -> {
-                for (Core.Item i : visible) selected.add(i.file);
-                refresh();
-            }));
             if (!selecting) return;
             actions.addView(button("استرجاع", v -> restore()));
             actions.addView(button("حذف نهائي", v -> deleteForever()));
