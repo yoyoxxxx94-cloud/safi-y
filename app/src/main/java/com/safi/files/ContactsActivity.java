@@ -35,7 +35,7 @@ public class ContactsActivity extends Activity {
     private final Set<Long> selected = new HashSet<>();
     private final List<Object> rows = new ArrayList<>();   // Entry أو عنوان
     private LinearLayout filters, actions;
-    private TextView title, status, update;
+    private TextView title, status, update, archiveBar;
     private boolean dups, oldest;
     private File archive;
     private final BaseAdapter adapter = new Rows();
@@ -58,6 +58,8 @@ public class ContactsActivity extends Activity {
         update = Updater.button(this, this::reload);
         top.addView(update);
         page.addView(top);
+        archiveBar = Ui.archiveBar(this);
+        page.addView(archiveBar);
 
         filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.VERTICAL);
@@ -92,6 +94,7 @@ public class ContactsActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         Updater.check(this, update, false);
+        Ui.count(archiveBar);
         if (selected.isEmpty()) reload();
     }
 
@@ -144,8 +147,6 @@ public class ContactsActivity extends Activity {
         chips.setPadding(Ui.dp(chips, 8), 0, Ui.dp(chips, 8), 0);
         chips.addView(Ui.chip(this, "الأحدث", !oldest, () -> { oldest = false; show(); }));
         chips.addView(Ui.chip(this, "الأقدم", oldest, () -> { oldest = true; show(); }));
-        chips.addView(Ui.chip(this, "الأرشيف", false, () ->
-                startActivity(new Intent(this, ArchiveActivity.class).putExtra("open", "NUM"))));
         chips.addView(Ui.chip(this, "تصدير الكل", false, this::exportAll));
         chips.addView(Ui.chip(this, "استيراد", false, () -> startActivityForResult(
                 new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/*"), 3)));
@@ -183,7 +184,7 @@ public class ContactsActivity extends Activity {
         actions.removeAllViews();
         if (selected.isEmpty()) return;
         Button move = new Button(this);
-        move.setText("نقل " + selected.size() + " إلى الأرشيف");
+        move.setText("حذف " + selected.size());
         move.setOnClickListener(v -> ask());
         actions.addView(move);
     }
@@ -206,7 +207,7 @@ public class ContactsActivity extends Activity {
                 return line;
             }
             Entry e = (Entry) row;
-            if (dups) {
+            {
                 CheckBox box = new CheckBox(ContactsActivity.this);
                 box.setFocusable(false);
                 box.setChecked(selected.contains(e.id));
@@ -245,12 +246,12 @@ public class ContactsActivity extends Activity {
     }
 
     private void ask() {
-        if (!Core.keepsOne(duplicates.values(), selected)) {
+        if (dups && !Core.keepsOne(duplicates.values(), selected)) {
             toast("اترك جهة واحدة على الأقل من كل رقم مكرر");
             return;
         }
         new AlertDialog.Builder(this)
-                .setMessage("نقل " + selected.size() + " جهة إلى الأرشيف؟\n"
+                .setMessage("حذف " + selected.size() + " جهة؟ تنتقل إلى الأرشيف.\n"
                         + "ستختفي من الدليل بكل بياناتها وأرقامها، وقد تختفي من حسابك المتزامن مثل Google.")
                 .setPositiveButton("نعم", (d, w) -> move())
                 .setNegativeButton("إلغاء", null).show();
@@ -268,7 +269,8 @@ public class ContactsActivity extends Activity {
             Uri contact = Uri.withAppendedPath(Contacts.CONTENT_LOOKUP_URI, e.lookup);
             if (getContentResolver().delete(contact, null, null) > 0) done++;
         }
-        toast("نُقل " + done + " من " + total);
+        toast("نُقل إلى الأرشيف " + done + " من " + total);
+        Ui.count(archiveBar);
         reload();
     }
 

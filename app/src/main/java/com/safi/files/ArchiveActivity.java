@@ -145,18 +145,9 @@ public class ArchiveActivity extends Activity {
         else super.onBackPressed();
     }
 
-    /** أرقام الإصدارات السابقة كانت داخل مجلد السلة. */
-    private void moveOldNumbers() {
-        File[] old = new File(root, Core.TRASH + "/Contacts").listFiles();
-        if (old == null) return;
-        File to = new File(root, Archive.DIR + "/NUM");
-        if (!to.isDirectory() && !to.mkdirs()) return;
-        for (File f : old) if (f.isFile()) f.renameTo(Core.free(new File(to, f.getName())));
-    }
-
     private void reload() {
         if (!allowed()) return;
-        moveOldNumbers();
+        Archive.adopt(root, getSharedPreferences("bin", MODE_PRIVATE).getAll());
         kinds.clear();
         for (String[] k : Archive.KINDS) {
             List<File> files = Archive.list(root, k[0]);
@@ -195,14 +186,14 @@ public class ArchiveActivity extends Activity {
         everything.setVisibility(kinds.isEmpty() ? View.GONE : View.VISIBLE);
         everything.setChecked(whole);
         if (!busy)
-            status.setText(kinds.isEmpty() ? "الأرشيف فارغ. حدد ملفات ثم اضغط «أرشفة»."
+            status.setText(kinds.isEmpty() ? "الأرشيف فارغ. كل ما تحذفه يظهر هنا."
                     : selected.isEmpty() ? total + " ملف. اضغط الصنف لعرضه"
                     : "تم تحديد " + selected.size() + " • " + size(chosen()));
         actions.removeAllViews();
         if (selected.isEmpty() || busy) return;
-        actions.addView(button("إرسال إلى تليجرام", this::send));
+        actions.addView(button("تصدير إلى تليجرام", this::send));
         actions.addView(button("استرجاع", this::restore));
-        actions.addView(button("حذف", this::delete));
+        actions.addView(button("حذف نهائي", this::delete));
     }
 
     private Button button(String label, Runnable click) {

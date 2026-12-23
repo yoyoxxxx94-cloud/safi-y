@@ -43,7 +43,6 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     /** أقسام «المزيد»: الرمز، الاسم، شرح مبسط. */
     private static final String[][] MORE = {
-            {"ARC", "الأرشيف", "ما أرشفته مقسّمًا بأصنافه، لإرساله إلى تليجرام أو استيراده أو إرجاعه."},
             {"DL", "التنزيلات", "كل ما في مجلد التنزيلات، مهما كان نوعه."},
             {"AUDIO", "الصوتيات", "أناشيد وشيلات وتسجيلات ومقاطع صوتية (mp3 وm4a وغيرها)."},
             {"DOC", "ملفات Word", "مستندات للكتابة: خطابات ونماذج ومذكرات."},
@@ -60,8 +59,7 @@ public class MainActivity extends Activity {
             {"D3", "مجسمات ثلاثية الأبعاد", "نماذج مثل الطائرات (glb وstl) للعرض أو الطباعة ثلاثية الأبعاد."},
             {"SKILL", "مهارات SKILL", "تعليمات جاهزة تُضاف إلى مساعد ذكي مثل Claude."},
             {"OFD", "ملفات OFD", "مستند ثابت التنسيق يشبه PDF، وأصله صيني."},
-            {"OTHER", "ملفات أخرى", "أنواع غير معروفة أو بلا امتداد. اضغط الملف لتختار تطبيقًا يفتحه."},
-            {"BIN", "السلة: استعراض وتحديد وحذف", "ما حذفته يبقى هنا حتى تحذفه نهائيًا."}};
+            {"OTHER", "ملفات أخرى", "أنواع غير معروفة أو بلا امتداد. اضغط الملف لتختار تطبيقًا يفتحه."}};
 
     private static String about(String type) {
         for (String[] m : MORE) if (m[0].equals(type)) return m[2];
@@ -133,7 +131,7 @@ public class MainActivity extends Activity {
     private int columns;                           // أعمدة PDF
     private boolean dups, busy, scanned;
     private LinearLayout filters, actions, navHolder;
-    private TextView title, status, cancel, update;
+    private TextView title, status, cancel, update, archiveBar;
     private CheckBox everything;
     private final BaseAdapter adapter = new Rows();
 
@@ -161,6 +159,8 @@ public class MainActivity extends Activity {
         update = Updater.button(this, this::scan);
         top.addView(update);
         page.addView(top);
+        archiveBar = Ui.archiveBar(this);
+        page.addView(archiveBar);
 
         filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.VERTICAL);
@@ -204,10 +204,6 @@ public class MainActivity extends Activity {
     }
 
     private void go(String next) {
-        if (next.equals("ARC")) {
-            startActivity(new Intent(this, ArchiveActivity.class));
-            return;
-        }
         if (next.equals("NUM")) {
             startActivity(new Intent(this, ContactsActivity.class));
             overridePendingTransition(0, 0);
@@ -238,6 +234,7 @@ public class MainActivity extends Activity {
         super.onResume();
         Updater.check(this, update, false);
         adapter.notifyDataSetChanged();
+        Ui.count(archiveBar);
         if (!allowed()) status.setText("اضغط «تحديث» لمنح إذن الملفات");
         else if (!scanned || ArchiveActivity.changed) {
             ArchiveActivity.changed = false;
@@ -273,10 +270,12 @@ public class MainActivity extends Activity {
         busy = true;
         status.setText("جارٍ الفحص…");
         work.execute(() -> {
+            Archive.adopt(root, bin.getAll());   // ما في السلة القديمة يصير في الأرشيف
             List<Core.Item> files = Core.scan(root);
             runOnUiThread(() -> {
                 all = files; found.clear(); scanned = true; busy = false;
                 selected.clear();
+                Ui.count(archiveBar);
                 show();
             });
         });
@@ -315,7 +314,6 @@ public class MainActivity extends Activity {
         if (type.equals("IMG")) return "الصور";
         if (type.equals("VID")) return "الفيديو";
         if (type.equals("MORE")) return "المزيد";
-        if (type.equals("BIN")) return "السلة";
         for (String[] m : MORE) if (m[0].equals(type)) return m[1];
         return type;
     }
@@ -334,8 +332,7 @@ public class MainActivity extends Activity {
             filters.addView(hint);
         }
         if (!tab.equals("MORE")) {
-            if (!tab.equals("BIN"))
-                filters.addView(Ui.segment(this, tab.equals("IMG") ? "كل الصور" : tab.equals("VID") ? "كل الفيديو" : "كل الملفات", "المكررة", dups,
+            filters.addView(Ui.segment(this, tab.equals("IMG") ? "كل الصور" : tab.equals("VID") ? "كل الفيديو" : "كل الملفات", "المكررة", dups,
                         on -> { dups = on; selected.clear(); show(); }));
             LinearLayout chips = new LinearLayout(this);
             chips.setPadding(dp(8), 0, dp(8), 0);
@@ -367,7 +364,7 @@ public class MainActivity extends Activity {
             for (Core.Item i : all) counts.merge(Core.type(i.file.getName()), 1, Integer::sum);
             if (!ofType("DL").isEmpty()) counts.put("DL", ofType("DL").size());
             for (String[] m : MORE)
-                if (m[0].equals("BIN") || m[0].equals("ARC") || counts.containsKey(m[0])) rows.add(m);
+                if (counts.containsKey(m[0])) rows.add(m);
         } else if (dups) {
             List<List<Core.Item>> groups = found.get(tab);
             if (groups == null) {
@@ -383,11 +380,7 @@ public class MainActivity extends Activity {
                 }
             }
         } else {
-            if (tab.equals("BIN")) {
-                File[] kids = new File(root, Core.TRASH).listFiles();
-                if (kids != null)
-                    for (File f : kids) if (f.isFile() && !f.getName().equals(".nomedia")) visible.add(new Core.Item(f));
-            } else visible.addAll(ofType(tab));
+            visible.addAll(ofType(tab));
             visible.sort(sorting());
             if (tab.equals("IMG") || tab.equals("VID")) {   // معرض: عنوان لكل يوم ثم شبكة
                 Map<String, List<Core.Item>> days = new LinkedHashMap<>();
@@ -437,12 +430,6 @@ public class MainActivity extends Activity {
 
         actions.removeAllViews();
         if (tab.equals("MORE")) return;
-        if (tab.equals("BIN")) {
-            if (!selecting) return;
-            actions.addView(button("استرجاع", v -> restore()));
-            actions.addView(button("حذف نهائي", v -> deleteForever()));
-            return;
-        }
         if (dups) actions.addView(button("حدد النسخ الزائدة", v -> {
             selected.clear();
             List<List<Core.Item>> groups = found.get(tab);
@@ -454,7 +441,6 @@ public class MainActivity extends Activity {
         if (!selecting) return;
         actions.addView(button("مشاركة", v -> share()));
         actions.addView(button("حذف", v -> moveToBin()));
-        actions.addView(button("أرشفة", v -> moveToArchive()));
         actions.addView(button("المزيد", v -> more()));
     }
 
@@ -507,7 +493,7 @@ public class MainActivity extends Activity {
         List<Core.Item> picked = chosen();
         if (busy || picked.isEmpty()) return;
         boolean dup = dups;
-        confirm("نقل " + picked.size() + " ملف إلى السلة؟", () -> {
+        confirm("حذف " + picked.size() + " ملف؟\nينتقل إلى الأرشيف، وترجعه متى شئت.", () -> {
             busy = true;
             status.setText("جارٍ النقل…");
             Set<File> marked = new HashSet<>(selected);
@@ -521,33 +507,6 @@ public class MainActivity extends Activity {
                             if (group.contains(i)) safe = Core.safeToRemove(i, group, marked);
                         if (!safe) continue;
                     }
-                    File to = Core.trash(root, i.file);
-                    if (to == null) continue;
-                    bin.edit().putString(to.getName(), i.file.getAbsolutePath()).commit();
-                    gone.add(i.file);
-                    rescan(i.file);
-                }
-                runOnUiThread(() -> {
-                    busy = false;
-                    forget(gone);
-                    selected.clear();
-                    show();
-                    int kept = picked.size() - gone.size();
-                    toast("نُقل " + gone.size() + (kept > 0 ? " وبقي " + kept + " (آخر نسخة أو تعذر نقله)" : ""));
-                });
-            });
-        });
-    }
-
-    private void moveToArchive() {
-        List<Core.Item> picked = chosen();
-        if (busy || picked.isEmpty()) return;
-        confirm("نقل " + picked.size() + " ملف إلى الأرشيف؟\nلا يُحذف شيء، وترجعه متى شئت من «المزيد» ← «الأرشيف».", () -> {
-            busy = true;
-            status.setText("جارٍ النقل…");
-            work.execute(() -> {
-                Set<File> gone = new HashSet<>();
-                for (Core.Item i : picked) {
                     if (Archive.add(root, i.file) == null) continue;
                     gone.add(i.file);
                     rescan(i.file);
@@ -555,10 +514,11 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     busy = false;
                     forget(gone);
+                    Ui.count(archiveBar);
                     selected.clear();
                     show();
                     int kept = picked.size() - gone.size();
-                    toast("أُرشف " + gone.size() + (kept > 0 ? " وتعذر " + kept : ""));
+                    toast("نُقل إلى الأرشيف " + gone.size() + (kept > 0 ? " وبقي " + kept + " (آخر نسخة أو تعذر نقله)" : ""));
                 });
             });
         });
@@ -570,36 +530,6 @@ public class MainActivity extends Activity {
             for (List<Core.Item> g : groups) g.removeIf(i -> gone.contains(i.file));
             groups.removeIf(g -> g.size() < 2);
         }
-    }
-
-    private void restore() {
-        if (busy) return;
-        int done = 0;
-        for (Core.Item i : chosen()) {
-            String path = bin.getString(i.file.getName(), null);
-            if (path == null)   // ضاع السجل: يعاد إلى مجلد التنزيلات باسمه
-                path = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                        i.file.getName().replaceFirst("^\\d+__", "")).getPath();
-            File to = Core.restore(i.file, new File(path));
-            if (to == null) continue;
-            bin.edit().remove(i.file.getName()).apply();
-            rescan(to);
-            done++;
-        }
-        toast("استُرجع " + done);
-        selected.clear();
-        scan();
-    }
-
-    private void deleteForever() {
-        List<Core.Item> picked = chosen();
-        if (picked.isEmpty()) return;
-        confirm("حذف " + picked.size() + " ملف نهائيًا؟ لا يمكن التراجع.", () -> {
-            for (Core.Item i : picked)
-                if (i.file.delete()) bin.edit().remove(i.file.getName()).apply();
-            selected.clear();
-            show();
-        });
     }
 
     private void rename() {
@@ -684,7 +614,6 @@ public class MainActivity extends Activity {
 
     /** يسجل أنك فتحت الملف، ثم يعرضه داخل التطبيق إن أمكن. */
     private void preview(Core.Item item) {
-        if (tab.equals("BIN")) { toast("استرجع الملف لفتحه"); return; }
         String key = item.file.getPath() + ":" + item.size;
         opened.edit().putInt(key, opened.getInt(key, 0) + 1)
                 .putLong("t:" + key, System.currentTimeMillis()).apply();
@@ -765,7 +694,7 @@ public class MainActivity extends Activity {
         private View section(String[] m, TextView t) {
             if (t == null) t = text("", 18);
             t.setPadding(dp(20), dp(12), dp(20), dp(12));
-            String head = m[1] + (m[0].equals("BIN") || m[0].equals("ARC") ? "" : "  (" + counts.get(m[0]) + ")");
+            String head = m[1] + "  (" + counts.get(m[0]) + ")";
             SpannableString both = new SpannableString(head + "\n" + m[2]);
             both.setSpan(new RelativeSizeSpan(0.72f), head.length(), both.length(), 0);
             both.setSpan(new ForegroundColorSpan(Color.GRAY), head.length(), both.length(), 0);

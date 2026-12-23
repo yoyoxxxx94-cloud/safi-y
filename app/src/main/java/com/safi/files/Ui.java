@@ -50,6 +50,27 @@ final class Ui {
         return t;
     }
 
+    /** شريط الأرشيف البارز أعلى الصفحات. */
+    static TextView archiveBar(Activity a) {
+        TextView t = text(a, "", 19);
+        t.setGravity(Gravity.CENTER);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(Color.WHITE);
+        t.setBackground(box(t, GREEN, 14, 0));
+        t.setPadding(dp(t, 12), dp(t, 12), dp(t, 12), dp(t, 12));
+        t.setOnClickListener(v -> a.startActivity(new android.content.Intent(a, ArchiveActivity.class)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.setMargins(dp(t, 12), dp(t, 2), dp(t, 12), dp(t, 8));
+        t.setLayoutParams(p);
+        count(t);
+        return t;
+    }
+
+    static void count(TextView bar) {
+        int n = Archive.count(android.os.Environment.getExternalStorageDirectory());
+        bar.setText("🗄  الأرشيف" + (n > 0 ? "  (" + n + ")" : ""));
+    }
+
     /** مفتاح من خيارين: الكل | المكررة. */
     static LinearLayout segment(Activity a, String first, String second, boolean secondOn, Consumer<Boolean> pick) {
         LinearLayout bar = new LinearLayout(a);

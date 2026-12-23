@@ -84,6 +84,50 @@ final class Archive {
         } catch (IOException e) { return null; }
     }
 
+    /** ينقل محتوى السلة القديمة إلى الأرشيف. originals: اسم الملف في السلة -> مساره الأصلي. */
+    static synchronized int adopt(File root, Map<String, ?> originals) {
+        File trash = new File(root, Core.TRASH);
+        int moved = adoptFolder(root, new File(trash, "Contacts"), "NUM");
+        File[] kids = trash.listFiles();
+        if (kids == null) return moved;
+        String base = root.getAbsolutePath() + File.separator;
+        Map<String, String> map = index(root);
+        for (File f : kids) {
+            if (!f.isFile() || f.getName().startsWith(".")) continue;
+            Object known = originals.get(f.getName());
+            String path = known instanceof String ? (String) known : null;
+            String name = path != null ? new File(path).getName() : f.getName().replaceFirst("^\\d+__", "");
+            if (name.startsWith(".") || name.isEmpty()) name = f.getName();
+            try {
+                File to = Core.free(new File(folder(root, Core.type(name)), name));
+                if (!f.renameTo(to)) continue;
+                if (path != null && path.startsWith(base)) map.put(key(to), path.substring(base.length()));
+                moved++;
+            } catch (IOException ignored) { }
+        }
+        if (!map.isEmpty()) {
+            try { save(root, map); } catch (IOException ignored) { }
+        }
+        return moved;
+    }
+
+    private static int adoptFolder(File root, File from, String kind) {
+        File[] kids = from.listFiles();
+        if (kids == null) return 0;
+        int moved = 0;
+        for (File f : kids) {
+            try { if (f.isFile() && f.renameTo(Core.free(new File(folder(root, kind), f.getName())))) moved++; }
+            catch (IOException ignored) { }
+        }
+        return moved;
+    }
+
+    static int count(File root) {
+        int n = 0;
+        for (String[] k : KINDS) n += list(root, k[0]).size();
+        return n;
+    }
+
     /** ملفات صنف واحد، الأحدث أولًا. */
     static List<File> list(File root, String kind) {
         List<File> out = new ArrayList<>();
