@@ -1,9 +1,12 @@
 package com.safi.files;
 
 import java.io.*;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /** منطق الفحص والمكرر والسلة، بلا أي اعتماد على أندرويد. */
 final class Core {
@@ -126,6 +129,21 @@ final class Core {
     /** رقم الإصدار من وسم مثل v12، أو 0 إن لم يكن صالحًا. */
     static int release(String tag) {
         return tag.matches("v\\d{1,9}") ? Integer.parseInt(tag.substring(1)) : 0;
+    }
+
+    /** أسماء الملفات داخل ZIP دون فك الضغط، أو null إن تعذرت قراءته. */
+    static List<String> zipNames(File f) {
+        for (String encoding : new String[]{"UTF-8", "windows-1256"}) {   // أسماء عربية قديمة
+            try (ZipFile zip = new ZipFile(f, Charset.forName(encoding))) {
+                List<String> out = new ArrayList<>();
+                for (Enumeration<? extends ZipEntry> e = zip.entries(); e.hasMoreElements(); ) {
+                    ZipEntry entry = e.nextElement();
+                    if (!entry.isDirectory()) out.add(entry.getName());
+                }
+                return out;
+            } catch (Exception tryNext) { }
+        }
+        return null;
     }
 
     /** اسم غير مستعمل، حتى لا يُكتب فوق ملف موجود. */

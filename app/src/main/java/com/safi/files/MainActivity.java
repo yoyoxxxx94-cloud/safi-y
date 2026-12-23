@@ -68,6 +68,46 @@ public class MainActivity extends Activity {
     }
 
     private final Map<String, Integer> counts = new HashMap<>();
+    private final Map<String, String> inside = new HashMap<>();   // ملخص محتوى كل ZIP
+
+    private static boolean isZip(File f) { return f.getName().toLowerCase(Locale.ROOT).endsWith(".zip"); }
+
+    /** مثل: بداخله: صوت 3، صور 2 */
+    private static String summary(List<String> names) {
+        if (names == null) return "تعذرت قراءة محتواه";
+        if (names.isEmpty()) return "فارغ";
+        String[][] kinds = {{"AUDIO", "صوت"}, {"VID", "فيديو"}, {"IMG", "صور"}, {"PDF", "PDF"}, {"HTML", "HTML"}};
+        Map<String, Integer> found = new HashMap<>();
+        for (String n : names) found.merge(Core.type(n), 1, Integer::sum);
+        StringBuilder out = new StringBuilder("بداخله: ");
+        int rest = names.size();
+        for (String[] k : kinds)
+            if (found.containsKey(k[0])) {
+                out.append(k[1]).append(' ').append(found.get(k[0])).append("، ");
+                rest -= found.get(k[0]);
+            }
+        if (rest > 0) out.append("ملفات أخرى ").append(rest);
+        else out.setLength(out.length() - 2);
+        return out.toString();
+    }
+
+    private void showZip(Core.Item item) {
+        thumbs.execute(() -> {
+            List<String> names = Core.zipNames(item.file);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                StringBuilder body = new StringBuilder(summary(names));
+                if (names != null) {
+                    for (int k = 0; k < Math.min(names.size(), 200); k++)
+                        body.append("\n\n• ").append(names.get(k));
+                    if (names.size() > 200) body.append("\n\n… و").append(names.size() - 200).append(" غيرها");
+                }
+                new AlertDialog.Builder(this).setTitle(item.file.getName()).setMessage(body)
+                        .setPositiveButton("فتح", (d, w) -> open(item.file))
+                        .setNegativeButton("إغلاق", null).show();
+            });
+        });
+    }
 
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private final ExecutorService thumbs = Executors.newSingleThreadExecutor();
@@ -600,6 +640,7 @@ public class MainActivity extends Activity {
 
     private void preview(Core.Item item) {
         String type = Core.type(item.file.getName());
+        if (!tab.equals("BIN") && isZip(item.file)) { showZip(item); return; }
         if (tab.equals("BIN") || !(type.equals("IMG") || type.equals("PDF"))) {
             if (tab.equals("BIN")) toast("استرجع الملف لفتحه");
             else open(item.file);
@@ -817,8 +858,26 @@ public class MainActivity extends Activity {
                 where = bin.getString(name, where);
                 name = name.replaceFirst("^\\d+__", "");
             }
-            ((TextView) line.getChildAt(2)).setText(name + "\n" + size(item.size) + "\n"
-                    + where.replace(root.getPath(), "الذاكرة"));
+            String details = name + "\n" + size(item.size) + "\n" + where.replace(root.getPath(), "الذاكرة");
+            TextView label = (TextView) line.getChildAt(2);
+            label.setMaxLines(6);
+            label.setTag(item.file.getPath());
+            if (isZip(item.file)) {
+                String known = inside.get(item.file.getPath() + item.time);
+                if (known != null) details = known + "\n" + details;
+                else {
+                    String plain = details;
+                    thumbs.execute(() -> {
+                        if (!item.file.getPath().equals(label.getTag())) return;
+                        String text = summary(Core.zipNames(item.file));
+                        runOnUiThread(() -> {
+                            inside.put(item.file.getPath() + item.time, text);
+                            if (item.file.getPath().equals(label.getTag())) label.setText(text + "\n" + plain);
+                        });
+                    });
+                }
+            }
+            label.setText(details);
             thumbnail((ImageView) line.getChildAt(1), item, dp(72));
             return line;
         }
