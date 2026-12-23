@@ -64,6 +64,26 @@ final class Core {
         return out;
     }
 
+    /** بداية اليوم، أو بداية الأسبوع (الأحد)، للوقت المعطى. */
+    static long period(long time, boolean week) {
+        Calendar c = new GregorianCalendar();
+        c.setTimeInMillis(time);
+        c.set(Calendar.HOUR_OF_DAY, 0);
+        c.set(Calendar.MINUTE, 0);
+        c.set(Calendar.SECOND, 0);
+        c.set(Calendar.MILLISECOND, 0);
+        if (week) c.add(Calendar.DAY_OF_MONTH, -(c.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY));
+        return c.getTimeInMillis();
+    }
+
+    /** يقسم قائمة مرتبة إلى أيام أو أسابيع، ويبقي ترتيبها داخل كل قسم. */
+    static Map<Long, List<Item>> periods(List<Item> sorted, boolean week, boolean oldestFirst) {
+        Map<Long, List<Item>> out = new TreeMap<>(oldestFirst
+                ? Comparator.<Long>naturalOrder() : Comparator.<Long>reverseOrder());
+        for (Item i : sorted) out.computeIfAbsent(period(i.time, week), k -> new ArrayList<>()).add(i);
+        return out;
+    }
+
     static String hash(File f) throws IOException {
         try (InputStream in = new FileInputStream(f)) {
             MessageDigest md = MessageDigest.getInstance("SHA-256");

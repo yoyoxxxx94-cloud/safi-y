@@ -41,9 +41,31 @@ final class Archive {
     /** مفتاح الملف في الفهرس: الصنف/الاسم. */
     static String key(File archived) { return archived.getParentFile().getName() + "/" + archived.getName(); }
 
-    static Map<String, String> index(File root) {
+    /** ينسخ ثم يحذف الأصل. إن تعذر أي منهما بقي الأصل وحده. */
+    static boolean move(File from, File to) {
+        if (!from.isFile() || to.exists() || to.getParentFile().getUsableSpace() < from.length() + (50L << 20))
+            return false;
+        try {
+            Files.copy(from.toPath(), to.toPath(), StandardCopyOption.COPY_ATTRIBUTES);
+            if (to.length() == from.length() && Core.hash(to).equals(Core.hash(from)) && from.delete())
+                return true;
+        } catch (IOException ignored) { }
+        to.delete();
+        return false;
+    }
+
+    private static final String AWAY = ".away.tsv";
+
+    private static void forgetAway(File root, String key) throws IOException {
+        Map<String, String> away = read(root, AWAY);
+        if (away.remove(key) != null) write(root, AWAY, away);
+    }
+
+    static Map<String, String> index(File root) { return read(root, ".index.tsv"); }
+
+    private static Map<String, String> read(File root, String name) {
         Map<String, String> map = new HashMap<>();
-        File f = new File(new File(root, DIR), ".index.tsv");
+        File f = new File(new File(root, DIR), name);
         if (!f.isFile()) return map;
         try { parse(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8), map); }
         catch (IOException ignored) { }
@@ -62,11 +84,15 @@ final class Archive {
     }
 
     private static void save(File root, Map<String, String> map) throws IOException {
+        write(root, ".index.tsv", map);
+    }
+
+    private static void write(File root, String name, Map<String, String> map) throws IOException {
         StringBuilder s = new StringBuilder();
         for (Map.Entry<String, String> e : map.entrySet()) s.append(line(e.getKey(), e.getValue()));
         File dir = new File(root, DIR), tmp = new File(dir, ".index.tmp");
         Files.write(tmp.toPath(), s.toString().getBytes(StandardCharsets.UTF_8));
-        Files.move(tmp.toPath(), new File(dir, ".index.tsv").toPath(), StandardCopyOption.REPLACE_EXISTING);
+        Files.move(tmp.toPath(), new File(dir, name).toPath(), StandardCopyOption.REPLACE_EXISTING);
     }
 
     /** ينقل ملفًا إلى الأرشيف ويحفظ مكانه الأصلي. يعيد null إن تعذر. */
@@ -74,8 +100,13 @@ final class Archive {
         try {
             File to = Core.free(new File(folder(root, Core.type(f.getName())), f.getName()));
             String path = f.getAbsolutePath(), base = root.getAbsolutePath() + File.separator;
-            if (!f.renameTo(to)) return null;
-            if (path.startsWith(base)) {
+            if (!f.renameTo(to) && !move(f, to)) return null;
+            forgetAway(root, key(to));   // اسم أُعيد استعماله: لا يرث مكان ملف حُذف
+            if (!path.startsWith(base)) {   // من بطاقة الذاكرة: يبقى في ملف محلي لا يدخل في التصدير
+                Map<String, String> away = read(root, AWAY);
+                away.put(key(to), path);
+                write(root, AWAY, away);
+            } else {
                 Map<String, String> map = index(root);
                 map.put(key(to), path.substring(base.length()));
                 save(root, map);
@@ -155,6 +186,16 @@ final class Archive {
         Map<String, String> map = index(root);
         String key = key(archived);
         File home = home(root, archived, map.get(key)), to = null;
+        Map<String, String> away = read(root, AWAY);
+        String card = away.get(key);
+        if (card != null && new File(card).getParentFile().isDirectory()) {   // البطاقة ما زالت مركبة
+            File back = Core.free(new File(card));
+            if (archived.renameTo(back) || move(archived, back)) {
+                away.remove(key);
+                try { write(root, AWAY, away); } catch (IOException ignored) { }
+                return back;
+            }
+        }
         try {
             if (home.isFile() && home.length() == archived.length() && Core.hash(home).equals(Core.hash(archived)))
                 to = archived.delete() ? home : null;
@@ -293,6 +334,7 @@ final class Archive {
                     }
                     File to = Core.free(wanted);
                     if (!tmp.renameTo(to)) { tmp.delete(); result.skipped++; continue; }
+                    forgetAway(root, key(to));
                     String path = theirs.get(entry.getName());
                     if (path != null) map.put(key(to), path);
                     result.added++;

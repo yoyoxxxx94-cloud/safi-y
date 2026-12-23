@@ -55,7 +55,9 @@ public class ContactsActivity extends Activity {
         title = Ui.text(this, "الأرقام", 24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        top.setVisibility(View.GONE);   // الأيقونة السفلية تكفي
         page.addView(top);
+        page.setPadding(0, pad, 0, 0);
         LinearLayout updates = Updater.bar(this, done -> {
             reload();
             ArchiveActivity.changed = true;   // صفحات الملفات تُفحص عند العودة

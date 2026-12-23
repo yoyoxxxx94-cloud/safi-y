@@ -7,6 +7,9 @@ import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.util.TypedValue;
+import java.util.Objects;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -43,7 +46,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     /** أقسام «المزيد»: الرمز، الاسم، شرح مبسط. */
     private static final String[][] MORE = {
-            {"DL", "التنزيلات", "كل ما في مجلد التنزيلات، مهما كان نوعه."},
+            {"LEFT", "المخلفات", "مجلدات فارغة وملفات تثبيت ومؤقتة، وبقايا قد تكون لتطبيقات محذوفة."},
             {"AUDIO", "الصوتيات", "أناشيد وشيلات وتسجيلات ومقاطع صوتية (mp3 وm4a وغيرها)."},
             {"DOC", "ملفات Word", "مستندات للكتابة: خطابات ونماذج ومذكرات."},
             {"XLS", "ملفات Excel", "جداول وحسابات وكشوف."},
@@ -132,11 +135,17 @@ public class MainActivity extends Activity {
     private int order;                             // 0 الأحدث، 1 الأقدم، 2 الأصغر، 3 الأكبر
     private int columns;                           // أعمدة PDF
     private boolean dups, busy, scanned;
+    private boolean picking, weekly;               // مربع «تحديد»، ويوم أو أسبوع
+    private File card;                             // بطاقة الذاكرة إن وُجدت
+    private boolean onCard;
+    private LinearLayout selectRow;
+    private TextView byDay, byWeek;
     private LinearLayout filters, actions, navHolder;
     private TextView title, status, cancel, archiveBar;
+    private LinearLayout top;
     private Updater.Btn update;
     private final List<Runnable> waiting = new ArrayList<>();   // تنتظر انتهاء الفحص
-    private CheckBox everything;
+    private CheckBox pick;
     private final BaseAdapter adapter = new Rows();
 
     @Override protected void onCreate(Bundle b) {
@@ -158,7 +167,7 @@ public class MainActivity extends Activity {
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         page.setBackgroundColor(Color.WHITE);
 
-        LinearLayout top = new LinearLayout(this);
+        top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(8), dp(8), dp(8), dp(4));
         title = text("", 24);
@@ -177,15 +186,26 @@ public class MainActivity extends Activity {
 
         LinearLayout info = new LinearLayout(this);
         info.setGravity(Gravity.CENTER_VERTICAL);
-        everything = new CheckBox(this);
-        everything.setText("تحديد الكل");
-        everything.setOnClickListener(v -> {
-            selected.clear();
-            if (everything.isChecked())
-                for (Core.Item i : visible) selected.add(i.file);
-            refresh();
+        info.setPadding(dp(8), 0, dp(8), 0);
+        selectRow = new LinearLayout(this);
+        selectRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView word = text("تحديد", 15);
+        word.setTypeface(Typeface.DEFAULT_BOLD);
+        word.setPadding(dp(4), 0, 0, 0);
+        selectRow.addView(word);
+        pick = new CheckBox(this);
+        pick.setOnClickListener(v -> {
+            picking = pick.isChecked();
+            weekly = false;
+            if (!picking) selected.clear();
+            show();
         });
-        info.addView(everything);
+        selectRow.addView(pick);
+        byDay = Ui.chip(this, "يوم", false, () -> choose(false));
+        byWeek = Ui.chip(this, "أسبوع", false, () -> choose(true));
+        selectRow.addView(byDay);
+        selectRow.addView(byWeek);
+        info.addView(selectRow);
         status = text("", 14);
         info.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
         cancel = Ui.chip(this, "إلغاء", false, () -> { selected.clear(); refresh(); });
@@ -218,18 +238,24 @@ public class MainActivity extends Activity {
             overridePendingTransition(0, 0);
             return;
         }
+        if (next.equals("LEFT")) {
+            startActivity(new Intent(this, LeftoversActivity.class));
+            return;
+        }
         if (!next.equals(tab)) history.push(tab);
         tab = next;
         dups = false;
+        picking = false;
         selected.clear();
         show();
     }
 
     /** زر رجوع الجوال: يلغي التحديد أولًا، ثم يعود صفحة صفحة، ثم يخرج. */
     @Override public void onBackPressed() {
-        if (!selected.isEmpty()) {
+        if (picking || !selected.isEmpty()) {
+            picking = false;
             selected.clear();
-            refresh();
+            show();
         } else if (dups) {
             dups = false;
             show();
@@ -244,6 +270,13 @@ public class MainActivity extends Activity {
         Updater.check(this, update, false);
         adapter.notifyDataSetChanged();
         Ui.count(archiveBar);
+        List<File> cards = Cards.find(this);
+        File now = cards.isEmpty() ? null : cards.get(0);
+        if (!Objects.equals(now, card)) {
+            card = now;
+            if (onCard) { onCard = false; scanned = false; }
+            show();
+        }
         if (!allowed()) status.setText("اضغط «تحديث» لمنح إذن الملفات");
         else if (!scanned || ArchiveActivity.changed) {
             ArchiveActivity.changed = false;
@@ -290,10 +323,13 @@ public class MainActivity extends Activity {
         if (busy) return;
         busy = true;
         status.setText("جارٍ الفحص…");
+        boolean fromCard = onCard;
+        File source = fromCard ? card : root;
         work.execute(() -> {
             Archive.adopt(root, bin.getAll());   // ما في السلة القديمة يصير في الأرشيف
-            List<Core.Item> files = Core.scan(root);
+            List<Core.Item> files = Core.scan(source);
             runOnUiThread(() -> {
+                if (fromCard != onCard) { busy = false; scan(); return; }
                 all = files; found.clear(); scanned = true; busy = false;
                 selected.clear();
                 Ui.count(archiveBar);
@@ -316,11 +352,8 @@ public class MainActivity extends Activity {
 
     private List<Core.Item> ofType(String type) {
         List<Core.Item> out = new ArrayList<>();
-        boolean downloads = type.equals("DL");   // حسب المكان لا النوع
-        String folder = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                .getPath() + File.separator;
         for (Core.Item i : all)
-            if (downloads ? i.file.getPath().startsWith(folder) : Core.type(i.file.getName()).equals(type))
+            if (Core.type(i.file.getName()).equals(type))
                 out.add(i);
         return out;
     }
@@ -343,6 +376,9 @@ public class MainActivity extends Activity {
     /** يعيد بناء العنوان والمرشحات والقائمة. */
     private void show() {
         title.setText(name(tab));
+        // العنوان في الأقسام الفرعية فقط: الأيقونة السفلية تدل على الباقي
+        top.setVisibility(about(tab) != null ? View.VISIBLE : View.GONE);
+        ((View) top.getParent()).setPadding(0, about(tab) != null ? 0 : dp(8), 0, 0);
         update.setVisibility(tab.equals("VID") ? View.VISIBLE : View.GONE);
         archiveBar.setVisibility(tab.equals("MORE") ? View.VISIBLE : View.GONE);
         boolean section = tab.equals("VID") || tab.equals("IMG") || tab.equals("PDF");
@@ -359,26 +395,44 @@ public class MainActivity extends Activity {
             filters.addView(Ui.segment(this, tab.equals("IMG") ? "كل الصور" : tab.equals("VID") ? "كل الفيديو" : "كل الملفات", "المكررة", dups,
                         on -> { dups = on; selected.clear(); show(); }));
             LinearLayout chips = new LinearLayout(this);
+            chips.setGravity(Gravity.CENTER_VERTICAL);
             chips.setPadding(dp(8), 0, dp(8), 0);
             String[] orders = {"الأحدث", "الأقدم", "الأصغر", "الأكبر"};
-            for (int k = 0; k < orders.length; k++) {
+            for (int k = 0; k < orders.length; k++) {   // كلها في سطر واحد دون سحب
                 int which = k;
-                chips.addView(Ui.chip(this, orders[k], order == k, () -> { order = which; show(); }));
+                TextView chip = Ui.chip(this, orders[k], order == k, () -> { order = which; show(); });
+                chip.setPadding(dp(2), 0, dp(2), 0);
+                chip.setSingleLine(true);
+                chip.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, TypedValue.COMPLEX_UNIT_SP);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(34), 1);
+                p.setMargins(dp(2), dp(4), dp(2), dp(4));
+                chips.addView(chip, p);
             }
-            if (tab.equals("PDF")) {
-                chips.addView(text("الأعمدة", 13));
-                for (int n = 2; n <= 4; n++) {
-                    int count = n;
-                    chips.addView(Ui.chip(this, String.valueOf(n), columns == n, () -> {
-                        columns = count;
-                        view.edit().putInt("columns", count).apply();
-                        show();
-                    }));
-                }
+            if (tab.equals("PDF"))   // ضغطة: 2 ثم 3 ثم 4
+                chips.addView(icon(R.drawable.ic_grid, String.valueOf(columns), false, () -> {
+                    columns = columns >= 4 ? 2 : columns + 1;
+                    view.edit().putInt("columns", columns).apply();
+                    show();
+                }));
+            if (card != null)
+                chips.addView(icon(R.drawable.ic_sd, "ذاكرة", onCard, () -> {
+                    if (busy) return;
+                    onCard = !onCard;
+                    selected.clear();
+                    all = new ArrayList<>();
+                    found.clear();
+                    scanned = false;
+                    show();
+                    scan();
+                }));
+            filters.addView(chips);
+            if (onCard) {
+                TextView space = text("الذاكرة: المتبقي " + size(card.getUsableSpace())
+                        + " من " + size(card.getTotalSpace()), 13);
+                space.setTextColor(Color.GRAY);
+                space.setPadding(dp(14), 0, dp(14), 0);
+                filters.addView(space);
             }
-            HorizontalScrollView scroll = new HorizontalScrollView(this);
-            scroll.addView(chips);
-            filters.addView(scroll);
         }
 
         rows.clear();
@@ -386,9 +440,8 @@ public class MainActivity extends Activity {
         if (tab.equals("MORE")) {
             counts.clear();
             for (Core.Item i : all) counts.merge(Core.type(i.file.getName()), 1, Integer::sum);
-            if (!ofType("DL").isEmpty()) counts.put("DL", ofType("DL").size());
             for (String[] m : MORE)
-                if (counts.containsKey(m[0])) rows.add(m);
+                if (m[0].equals("LEFT") || counts.containsKey(m[0])) rows.add(m);
         } else if (dups) {
             List<List<Core.Item>> groups = found.get(tab);
             if (groups == null) {
@@ -406,15 +459,11 @@ public class MainActivity extends Activity {
         } else {
             visible.addAll(ofType(tab));
             visible.sort(sorting());
-            if (tab.equals("IMG") || tab.equals("VID")) {   // معرض: عنوان لكل يوم ثم شبكة
-                Map<String, List<Core.Item>> days = new LinkedHashMap<>();
-                for (Core.Item i : visible)
-                    days.computeIfAbsent(order == 2 ? "الأصغر أولًا" : order == 3 ? "الأكبر أولًا" : day(i.time), k -> new ArrayList<>()).add(i);
-                for (Map.Entry<String, List<Core.Item>> d : days.entrySet()) {
-                    rows.add(new Header(d.getKey(), d.getValue()));
-                    addGrid(d.getValue());
-                }
-            } else addRows(visible);
+            boolean week = picking && weekly;
+            for (Map.Entry<Long, List<Core.Item>> d : Core.periods(visible, week, order == 1).entrySet()) {
+                rows.add(new Header(week ? week(d.getKey()) : day(d.getKey()), d.getValue()));
+                addRows(d.getValue());
+            }
         }
         refresh();
     }
@@ -436,21 +485,51 @@ public class MainActivity extends Activity {
         return new SimpleDateFormat("d MMMM yyyy", new Locale("ar")).format(new Date(time));
     }
 
+    private String week(long start) {
+        long current = Core.period(System.currentTimeMillis(), true);
+        if (start == current) return "هذا الأسبوع";
+        if (start == Core.period(current - 1, true)) return "الأسبوع الماضي";
+        return "أسبوع " + day(start);
+    }
+
+    private void choose(boolean week) {
+        picking = true;
+        weekly = week;
+        show();
+    }
+
+    /** أيقونة صغيرة تحتها كلمة، في آخر سطر الترتيب. */
+    private TextView icon(int picture, String label, boolean on, Runnable click) {
+        TextView t = Ui.chip(this, label, false, click);
+        int ink = on ? Color.WHITE : Color.DKGRAY;
+        t.setTextSize(10);
+        t.setTextColor(ink);
+        t.setPadding(0, dp(3), 0, dp(1));
+        t.setBackground(Ui.box(t, on ? Ui.GREEN : Color.WHITE, 9, on ? Ui.GREEN : Color.LTGRAY));
+        t.setCompoundDrawablesWithIntrinsicBounds(0, picture, 0, 0);
+        t.setCompoundDrawableTintList(ColorStateList.valueOf(ink));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(42), -2);
+        p.setMargins(dp(2), dp(2), dp(2), dp(2));
+        t.setLayoutParams(p);
+        return t;
+    }
+
     /** يحدّث القائمة والعداد وأزرار الأسفل دون إعادة بناء الصفحة. */
     private void refresh() {
         adapter.notifyDataSetChanged();
         boolean selecting = !selected.isEmpty();
-        cancel.setVisibility(selecting ? View.VISIBLE : View.GONE);
+        cancel.setVisibility(selecting && dups ? View.VISIBLE : View.GONE);
         if (!allowed()) status.setText("اضغط «تحديث» لمنح إذن الملفات");
         else if (!busy && scanned)
             status.setText(selecting ? "تم تحديد " + selected.size()
                     : tab.equals("MORE") ? "" : visible.size() + " ملف");
 
         // في المكرر يُستعمل «حدد النسخ الزائدة» حتى تبقى نسخة
-        everything.setVisibility(tab.equals("MORE") || dups || visible.isEmpty() ? View.GONE : View.VISIBLE);
-        boolean whole = !visible.isEmpty();
-        for (Core.Item i : visible) whole &= selected.contains(i.file);
-        everything.setChecked(whole);
+        selectRow.setVisibility(tab.equals("MORE") || dups || visible.isEmpty() ? View.GONE : View.VISIBLE);
+        boolean on = picking || selecting;
+        pick.setChecked(on);
+        paintChoice(byDay, on && !weekly);
+        paintChoice(byWeek, on && weekly);
 
         actions.removeAllViews();
         if (tab.equals("MORE")) return;
@@ -466,6 +545,11 @@ public class MainActivity extends Activity {
         actions.addView(button("مشاركة", v -> share()));
         actions.addView(button("حذف", v -> moveToBin()));
         actions.addView(button("المزيد", v -> more()));
+    }
+
+    private void paintChoice(TextView t, boolean on) {
+        t.setTextColor(on ? Color.WHITE : Ui.GREEN);
+        t.setBackground(Ui.box(t, on ? Ui.GREEN : Color.WHITE, 18, Ui.GREEN));
     }
 
     private void more() {
@@ -577,6 +661,7 @@ public class MainActivity extends Activity {
                     forget(gone);
                     Ui.count(archiveBar);
                     selected.clear();
+                    picking = false;
                     show();
                     int kept = picked.size() - gone.size();
                     toast("نُقل إلى الأرشيف " + gone.size() + (kept > 0 ? " وبقي " + kept + " (آخر نسخة أو تعذر نقله)" : ""));
@@ -757,7 +842,7 @@ public class MainActivity extends Activity {
         private View section(String[] m, TextView t) {
             if (t == null) t = text("", 18);
             t.setPadding(dp(20), dp(12), dp(20), dp(12));
-            String head = m[1] + "  (" + counts.get(m[0]) + ")";
+            String head = m[1] + (counts.containsKey(m[0]) ? "  (" + counts.get(m[0]) + ")" : "");
             SpannableString both = new SpannableString(head + "\n" + m[2]);
             both.setSpan(new RelativeSizeSpan(0.72f), head.length(), both.length(), 0);
             both.setSpan(new ForegroundColorSpan(Color.GRAY), head.length(), both.length(), 0);
@@ -776,7 +861,7 @@ public class MainActivity extends Activity {
             ((TextView) line.getChildAt(0)).setText(h.title);
             CheckBox box = (CheckBox) line.getChildAt(1);
             box.setOnCheckedChangeListener(null);
-            box.setVisibility(h.items == null || selected.isEmpty() ? View.GONE : View.VISIBLE);
+            box.setVisibility(h.items == null || !(picking || !selected.isEmpty()) ? View.GONE : View.VISIBLE);
             boolean whole = h.items != null;
             if (h.items != null)
                 for (Core.Item i : h.items) whole &= selected.contains(i.file);
@@ -871,7 +956,7 @@ public class MainActivity extends Activity {
                 frame.getChildAt(2).setVisibility(selecting ? View.VISIBLE : View.GONE);
                 frame.getChildAt(2).setOnClickListener(v -> preview(item));
                 cell.setOnClickListener(v -> {
-                    if (selected.isEmpty()) preview(item); else toggle(item.file);
+                    if (selected.isEmpty() && !picking) preview(item); else toggle(item.file);
                 });
                 cell.setOnLongClickListener(v -> { toggle(item.file); return true; });
             }
@@ -900,7 +985,7 @@ public class MainActivity extends Activity {
                 refresh();
             });
             line.setOnClickListener(v -> {
-                if (selected.isEmpty()) preview(item); else toggle(item.file);
+                if (selected.isEmpty() && !picking) preview(item); else toggle(item.file);
             });
             line.setOnLongClickListener(v -> { toggle(item.file); return true; });
 
@@ -910,7 +995,8 @@ public class MainActivity extends Activity {
                 where = bin.getString(name, where);
                 name = name.replaceFirst("^\\d+__", "");
             }
-            String details = name + "\n" + size(item.size) + "\n" + where.replace(root.getPath(), "الذاكرة");
+            String details = name + "\n" + size(item.size) + "\n" + (card != null && where.startsWith(card.getPath())
+                    ? where.replace(card.getPath(), "الذاكرة") : where.replace(root.getPath(), "الجهاز"));
             if (!mark(item).isEmpty()) details = mark(item) + "\n" + details;
             TextView label = (TextView) line.getChildAt(2);
             label.setMaxLines(7);

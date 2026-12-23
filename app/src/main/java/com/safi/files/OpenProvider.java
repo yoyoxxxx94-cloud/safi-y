@@ -12,6 +12,8 @@ import android.webkit.MimeTypeMap;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /** يسمح لتطبيق آخر بقراءة الملف الذي اخترت فتحه فقط. */
@@ -30,8 +32,10 @@ public class OpenProvider extends ContentProvider {
     private File file(Uri uri) throws FileNotFoundException {
         try {
             File f = new File(uri.getLastPathSegment()).getCanonicalFile();
-            String root = Environment.getExternalStorageDirectory().getCanonicalPath() + File.separator;
-            if (f.getPath().startsWith(root) && f.isFile()) return f;
+            List<File> roots = new ArrayList<>(Cards.find(getContext()));
+            roots.add(Environment.getExternalStorageDirectory());
+            for (File r : roots)
+                if (f.getPath().startsWith(r.getCanonicalPath() + File.separator) && f.isFile()) return f;
         } catch (IOException ignored) { }
         throw new FileNotFoundException();
     }
