@@ -150,15 +150,39 @@ final class Archive {
         return new File(dir, archived.getName());
     }
 
-    /** يرجع ملفًا إلى مكانه دون الكتابة فوق غيره. */
+    /** يرجع ملفًا إلى مكانه دون الكتابة فوق غيره. وإن كانت نسخة مطابقة هناك اكتفى بها. */
     static synchronized File restore(File root, File archived) {
         Map<String, String> map = index(root);
         String key = key(archived);
-        File to = Core.restore(archived, home(root, archived, map.get(key)));
+        File home = home(root, archived, map.get(key)), to = null;
+        try {
+            if (home.isFile() && home.length() == archived.length() && Core.hash(home).equals(Core.hash(archived)))
+                to = archived.delete() ? home : null;
+        } catch (IOException unreadable) { /* نعيده باسم جديد */ }
+        if (to == null) to = Core.restore(archived, home);
         if (to != null && map.remove(key) != null) {
             try { save(root, map); } catch (IOException ignored) { }
         }
         return to;
+    }
+
+    /** هل هذا ملف «أرشيف صافي»؟ يقرأ أول مدخل فقط. */
+    static boolean isSafi(File f) {
+        if (!f.getName().toLowerCase(Locale.ROOT).endsWith(".zip")) return false;
+        try (ZipInputStream z = new ZipInputStream(new BufferedInputStream(new FileInputStream(f)))) {
+            ZipEntry first = z.getNextEntry();
+            return first != null && first.getName().equals(INDEX);
+        } catch (Exception no) { return false; }
+    }
+
+    /** ملفات جهّزها إصدار سابق في مجلد مخفي: تظهر في التنزيلات. */
+    static synchronized int rescue(File root, File downloads) {
+        File[] old = new File(new File(root, DIR), OUT).listFiles();
+        int moved = 0;
+        if (old != null && (downloads.isDirectory() || downloads.mkdirs()))
+            for (File f : old)
+                if (isSafi(f) && f.renameTo(Core.free(new File(downloads, f.getName())))) moved++;
+        return moved;
     }
 
     static final class Packed {
@@ -167,54 +191,64 @@ final class Archive {
         int count;
     }
 
-    /** يجمع الملفات في ملف ZIP واحد، أو أكثر إن تجاوز الحد. */
-    static Packed pack(File root, List<File> files, String name, long limit,
+    /** يجمع الملفات في ملف ZIP واحد داخل out، أو أكثر إن تجاوز الحد. progress: النسبة المئوية. */
+    static Packed pack(File root, List<File> files, String name, long limit, File out,
             java.util.function.IntConsumer progress) throws IOException {
-        File out = new File(new File(root, DIR), OUT);
-        clear(out);
         if (!out.isDirectory() && !out.mkdirs()) throw new IOException("mkdir");
         Packed result = new Packed();
         List<List<File>> groups = new ArrayList<>();
         List<File> group = new ArrayList<>();
-        long size = 0;
+        long size = 0, total = 0, done = 0;
         for (File f : files) {
             long n = f.length() + 1000;   // هامش لترويسة الملف داخل ZIP
             if (n > limit) { result.tooBig.add(f); continue; }
             if (size + n > limit && !group.isEmpty()) { groups.add(group); group = new ArrayList<>(); size = 0; }
             group.add(f);
             size += n;
+            total += f.length();
         }
         if (!group.isEmpty()) groups.add(group);
         Map<String, String> map = index(root);
-        for (int k = 0; k < groups.size(); k++) {
-            File zip = new File(out, name + (groups.size() > 1 ? " - " + (k + 1) : "") + ".zip");
-            try (ZipOutputStream z = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(zip)))) {
-                z.setLevel(Deflater.NO_COMPRESSION);   // الصور والفيديو مضغوطة أصلًا
-                StringBuilder s = new StringBuilder("safi\t1\n");
-                for (File f : groups.get(k)) {
-                    String path = map.get(key(f));
-                    if (path != null) s.append(line(key(f), path));
-                }
-                z.putNextEntry(new ZipEntry(INDEX));
-                z.write(s.toString().getBytes(StandardCharsets.UTF_8));
-                for (File f : groups.get(k)) {
-                    z.putNextEntry(new ZipEntry(key(f)));
-                    Files.copy(f.toPath(), z);
-                    progress.accept(++result.count);
+        byte[] buf = new byte[1 << 16];
+        int percent = -1;
+        try {
+            for (int k = 0; k < groups.size(); k++) {
+                File zip = Core.free(new File(out, name + (groups.size() > 1 ? " - " + (k + 1) : "") + ".zip"));
+                result.parts.add(zip);
+                try (ZipOutputStream z = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(zip)))) {
+                    z.setLevel(Deflater.NO_COMPRESSION);   // الصور والفيديو مضغوطة أصلًا
+                    StringBuilder s = new StringBuilder("safi\t1\n");
+                    for (File f : groups.get(k)) {
+                        String path = map.get(key(f));
+                        if (path != null) s.append(line(key(f), path));
+                    }
+                    z.putNextEntry(new ZipEntry(INDEX));
+                    z.write(s.toString().getBytes(StandardCharsets.UTF_8));
+                    for (File f : groups.get(k)) {
+                        z.putNextEntry(new ZipEntry(key(f)));
+                        try (InputStream in = new FileInputStream(f)) {
+                            for (int n; (n = in.read(buf)) > 0; ) {
+                                z.write(buf, 0, n);
+                                done += n;
+                                int now = (int) (done * 100 / Math.max(1, total));
+                                if (now != percent) progress.accept(percent = now);
+                            }
+                        }
+                        result.count++;
+                    }
                 }
             }
-            result.parts.add(zip);
+        } catch (IOException | RuntimeException failed) {
+            for (File half : result.parts) half.delete();   // لا نترك ملفًا ناقصًا
+            throw failed;
         }
         return result;
     }
 
-    static void clear(File out) {
-        File[] old = out.listFiles();
-        if (old != null) for (File f : old) f.delete();
-    }
-
     static final class Unpacked {
         int added, same, skipped;
+        /** ملفات الأرشيف المستورد كما صارت في مجلد الأرشيف. */
+        final List<File> files = new ArrayList<>();
     }
 
     static final class NotSafi extends IOException { }
@@ -252,6 +286,9 @@ final class Archive {
                             && Core.hash(wanted).equals(Core.hash(tmp))) {
                         tmp.delete();
                         result.same++;
+                        result.files.add(wanted);
+                        String known = theirs.get(entry.getName());
+                        if (known != null) map.putIfAbsent(key(wanted), known);
                         continue;
                     }
                     File to = Core.free(wanted);
@@ -259,9 +296,10 @@ final class Archive {
                     String path = theirs.get(entry.getName());
                     if (path != null) map.put(key(to), path);
                     result.added++;
+                    result.files.add(to);
                 }
             } finally {
-                if (result.added > 0) save(root, map);
+                if (!result.files.isEmpty()) save(root, map);
             }
         }
         return result;

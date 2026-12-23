@@ -131,7 +131,9 @@ public class MainActivity extends Activity {
     private int columns;                           // أعمدة PDF
     private boolean dups, busy, scanned;
     private LinearLayout filters, actions, navHolder;
-    private TextView title, status, cancel, update, archiveBar;
+    private TextView title, status, cancel, archiveBar;
+    private Updater.Btn update;
+    private final List<Runnable> waiting = new ArrayList<>();   // تنتظر انتهاء الفحص
     private CheckBox everything;
     private final BaseAdapter adapter = new Rows();
 
@@ -157,8 +159,8 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(top);
-        LinearLayout updates = Updater.bar(this, this::scan);
-        update = Updater.appButton(updates);
+        LinearLayout updates = Updater.bar(this, this::refreshAll);
+        update = Updater.appButton(this, updates);
         page.addView(updates);
         archiveBar = Ui.archiveBar(this);
         page.addView(archiveBar);
@@ -265,6 +267,18 @@ public class MainActivity extends Activity {
         if (allowed()) scan();
     }
 
+    private void refreshAll(Runnable done) {
+        waiting.add(done);
+        if (allowed() && busy) return;
+        scan();
+        if (!busy) finishWaiting();
+    }
+
+    private void finishWaiting() {
+        for (Runnable r : waiting) r.run();
+        waiting.clear();
+    }
+
     private void scan() {
         if (!allowed()) { askPermission(); return; }
         if (busy) return;
@@ -278,6 +292,7 @@ public class MainActivity extends Activity {
                 selected.clear();
                 Ui.count(archiveBar);
                 show();
+                finishWaiting();
             });
         });
     }
@@ -322,6 +337,8 @@ public class MainActivity extends Activity {
     /** يعيد بناء العنوان والمرشحات والقائمة. */
     private void show() {
         title.setText(name(tab));
+        update.setVisibility(tab.equals("IMG") ? View.VISIBLE : View.GONE);
+        archiveBar.setVisibility(tab.equals("MORE") ? View.VISIBLE : View.GONE);
         boolean section = tab.equals("VID") || tab.equals("IMG") || tab.equals("PDF");
         navHolder.removeAllViews();
         navHolder.addView(Ui.nav(this, section ? tab : "MORE", this::go), new LinearLayout.LayoutParams(-1, -2));
@@ -620,7 +637,9 @@ public class MainActivity extends Activity {
                 .putLong("t:" + key, System.currentTimeMillis()).apply();
         adapter.notifyDataSetChanged();
         String type = Core.type(item.file.getName());
-        if (isZip(item.file)) showZip(item);
+        if (Archive.isSafi(item.file))
+            startActivity(new Intent(this, ArchiveActivity.class).putExtra("full", item.file.getPath()));
+        else if (isZip(item.file)) showZip(item);
         else if (ViewerActivity.handles(type))
             startActivity(new Intent(this, ViewerActivity.class).putExtra("path", item.file.getPath()));
         else open(item.file);
@@ -853,18 +872,29 @@ public class MainActivity extends Activity {
                     String plain = details;
                     thumbs.execute(() -> {
                         if (!item.file.getPath().equals(label.getTag())) return;
-                        String text = summary(Core.zipNames(item.file));
+                        String text = Archive.isSafi(item.file) ? SAFI : summary(Core.zipNames(item.file));
                         runOnUiThread(() -> {
                             inside.put(item.file.getPath() + item.time, text);
-                            if (item.file.getPath().equals(label.getTag())) label.setText(text + "\n" + plain);
+                            if (item.file.getPath().equals(label.getTag())) label.setText(paint(text + "\n" + plain));
                         });
                     });
                 }
             }
-            label.setText(details);
+            label.setText(paint(details));
             thumbnail((ImageView) line.getChildAt(1), item, dp(72));
             return line;
         }
+    }
+
+    private static final String SAFI = "✅ أرشيف صافي: اضغط للاستعادة";
+
+    private static CharSequence paint(String details) {
+        int at = details.indexOf(SAFI);
+        if (at < 0) return details;
+        SpannableString s = new SpannableString(details);
+        s.setSpan(new ForegroundColorSpan(Ui.GREEN), at, at + SAFI.length(), 0);
+        s.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), at, at + SAFI.length(), 0);
+        return s;
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }

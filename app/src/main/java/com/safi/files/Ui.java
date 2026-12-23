@@ -52,7 +52,8 @@ final class Ui {
 
     /** شريط الأرشيف البارز أعلى الصفحات. */
     static TextView archiveBar(Activity a) {
-        TextView t = text(a, "", 18);
+        TextView t = text(a, "", 16);
+        t.setSingleLine(true);
         t.setGravity(Gravity.CENTER);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(Color.BLACK);

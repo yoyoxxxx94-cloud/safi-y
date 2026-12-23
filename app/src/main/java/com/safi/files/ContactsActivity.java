@@ -35,7 +35,7 @@ public class ContactsActivity extends Activity {
     private final Set<Long> selected = new HashSet<>();
     private final List<Object> rows = new ArrayList<>();   // Entry أو عنوان
     private LinearLayout filters, actions;
-    private TextView title, status, update, archiveBar;
+    private TextView title, status;
     private boolean dups, oldest;
     private File archive;
     private final BaseAdapter adapter = new Rows();
@@ -56,11 +56,12 @@ public class ContactsActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(top);
-        LinearLayout updates = Updater.bar(this, this::reload);
-        update = Updater.appButton(updates);
+        LinearLayout updates = Updater.bar(this, done -> {
+            reload();
+            ArchiveActivity.changed = true;   // صفحات الملفات تُفحص عند العودة
+            done.run();
+        });
         page.addView(updates);
-        archiveBar = Ui.archiveBar(this);
-        page.addView(archiveBar);
 
         filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.VERTICAL);
@@ -94,8 +95,6 @@ public class ContactsActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        Updater.check(this, update, false);
-        Ui.count(archiveBar);
         if (selected.isEmpty()) reload();
     }
 
@@ -271,7 +270,6 @@ public class ContactsActivity extends Activity {
             if (getContentResolver().delete(contact, null, null) > 0) done++;
         }
         toast("نُقل إلى الأرشيف " + done + " من " + total);
-        Ui.count(archiveBar);
         reload();
     }
 

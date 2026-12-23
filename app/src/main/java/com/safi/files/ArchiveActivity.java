@@ -31,9 +31,6 @@ import java.util.concurrent.Executors;
 public class ArchiveActivity extends Activity {
     /** تطلب من صفحة الملفات إعادة الفحص بعد الاسترجاع. */
     static boolean changed;
-    private static final String[] TELEGRAM = {
-            "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram", "org.telegram.plus"};
-
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private final Map<String, List<File>> kinds = new LinkedHashMap<>();
     private final Set<String> expanded = new HashSet<>();
@@ -43,7 +40,8 @@ public class ArchiveActivity extends Activity {
     private File root;
     private Uri incoming;          // ملف أرشيف ينتظر الاستيراد
     private boolean busy;
-    private TextView status, update;
+    private TextView status;
+    private String full;          // ملف أرشيف صافي في الجوال ينتظر الاستعادة
     private CheckBox everything;
     private LinearLayout actions;
 
@@ -52,7 +50,10 @@ public class ArchiveActivity extends Activity {
         root = Environment.getExternalStorageDirectory();
         String open = getIntent().getStringExtra("open");
         if (open != null) expanded.add(open);
-        if (b == null) incoming = shared(getIntent());
+        if (b == null) {
+            incoming = shared(getIntent());
+            full = getIntent().getStringExtra("full");
+        }
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -67,8 +68,11 @@ public class ArchiveActivity extends Activity {
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         top.addView(Ui.chip(this, "استيراد", false, this::pick));
         page.addView(top);
-        LinearLayout updates = Updater.bar(this, this::reload);
-        update = Updater.appButton(updates);
+        LinearLayout updates = Updater.bar(this, done -> {
+            reload();
+            changed = true;
+            done.run();
+        });
         page.addView(updates);
 
         LinearLayout info = new LinearLayout(this);
@@ -131,14 +135,30 @@ public class ArchiveActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        Updater.check(this, update, false);
         if (!allowed()) { status.setText("امنح إذن الملفات ثم ارجع"); return; }
         if (!busy) reload();
-        if (incoming != null && !busy) {
-            Uri uri = incoming;
-            incoming = null;
-            confirm("استيراد هذا الملف إلى الأرشيف؟", () -> importFrom(uri));
-        }
+        Uri uri = incoming;
+        if (full != null) uri = inStorage(full);
+        incoming = null;
+        full = null;
+        if (uri != null && !busy) offer(uri);
+    }
+
+    /** لا يقرأ إلا من ذاكرة الجوال المشتركة. */
+    private Uri inStorage(String path) {
+        try {
+            File f = new File(path).getCanonicalFile();
+            return f.getPath().startsWith(root.getCanonicalPath() + File.separator) && f.isFile()
+                    ? Uri.fromFile(f) : null;
+        } catch (IOException e) { return null; }
+    }
+
+    private void offer(Uri uri) {
+        new AlertDialog.Builder(this)
+                .setMessage("أرشيف صافي. ماذا تريد؟\n\nالاستعادة الكاملة ترجع كل ملف إلى مكانه الأصلي.")
+                .setPositiveButton("استعادة كاملة", (d, w) -> importFrom(uri, true))
+                .setNeutralButton("إلى الأرشيف فقط", (d, w) -> importFrom(uri, false))
+                .setNegativeButton("إلغاء", null).show();
     }
 
     @Override public void onBackPressed() {
@@ -149,6 +169,10 @@ public class ArchiveActivity extends Activity {
     private void reload() {
         if (!allowed()) return;
         Archive.adopt(root, getSharedPreferences("bin", MODE_PRIVATE).getAll());
+        if (Archive.rescue(root, downloads()) > 0) {
+            changed = true;
+            message("وجدت ملف أرشيف جهّزته سابقًا، ونقلته إلى «التنزيلات».");
+        }
         kinds.clear();
         for (String[] k : Archive.KINDS) {
             List<File> files = Archive.list(root, k[0]);
@@ -192,7 +216,7 @@ public class ArchiveActivity extends Activity {
                     : "تم تحديد " + selected.size() + " • " + size(chosen()));
         actions.removeAllViews();
         if (kinds.isEmpty()) return;
-        actions.addView(button("تصدير إلى تليجرام", this::send));
+        actions.addView(button("تصدير", this::export));
         actions.addView(button("استرجاع", this::restore));
         actions.addView(button("حذف نهائي", this::delete));
     }
@@ -224,19 +248,19 @@ public class ArchiveActivity extends Activity {
         status.setText(doing);
     }
 
-    private String telegram() {
-        for (String p : TELEGRAM) {
-            try {
-                getPackageManager().getPackageInfo(p, 0);
-                return p;
-            } catch (PackageManager.NameNotFoundException next) { }
-        }
-        return null;
+    private File downloads() {
+        return Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
     }
 
-    private void send() {
-        String app = telegram();
-        if (app == null) { message("لم أجد تليجرام في جوالك."); return; }
+    private void export() {
+        new AlertDialog.Builder(this).setTitle("تصدير")
+                .setItems(new String[]{"حفظ في الملفات (التنزيلات)", "مشاركة: تليجرام، واتساب، أو غيرهما"},
+                        (d, which) -> prepare(which == 1))
+                .show();
+    }
+
+    /** يحفظ الملف في التنزيلات دائمًا، ثم يشاركه إن طلبت. */
+    private void prepare(boolean share) {
         List<File> files = chosen();
         long total = 0;
         for (File f : files) total += f.length();
@@ -247,37 +271,43 @@ public class ArchiveActivity extends Activity {
         String name = "أرشيف صافي " + new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
         start("جارٍ تجهيز الملف…");
         AlertDialog wait = new AlertDialog.Builder(this)
-                .setMessage("جارٍ التجهيز 0 من " + files.size() + "\nلا تغلق التطبيق، ثم يُفتح تليجرام.")
+                .setMessage("جارٍ التجهيز 0%\nلا تغلق التطبيق.")
                 .setCancelable(false).show();
         wait.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         work.execute(() -> {
             Archive.Packed packed = null;
             try {
-                packed = Archive.pack(root, files, name, Archive.PART, n -> runOnUiThread(() ->
-                        wait.setMessage("جارٍ التجهيز " + n + " من " + files.size()
-                                + "\nلا تغلق التطبيق، ثم يُفتح تليجرام.")));
-            } catch (Exception failed) { Archive.clear(new File(root, Archive.DIR + "/" + Archive.OUT)); }
+                packed = Archive.pack(root, files, name, Archive.PART, downloads(), n -> runOnUiThread(() ->
+                        wait.setMessage("جارٍ التجهيز " + n + "%\nلا تغلق التطبيق.")));
+            } catch (Exception failed) { }
             Archive.Packed done = packed;
+            if (done != null)
+                for (File f : done.parts)
+                    MediaScannerConnection.scanFile(getApplicationContext(), new String[]{f.getAbsolutePath()}, null, null);
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 wait.dismiss();
                 busy = false;
+                changed = true;
                 refresh();
                 if (done == null) { message("تعذر تجهيز الملف."); return; }
-                if (done.parts.isEmpty()) { message("كل ملف محدد أكبر من حد تليجرام (2 جيجابايت)."); return; }
-                if (done.tooBig.isEmpty() && done.parts.size() == 1) { deliver(app, done.parts); return; }
-                String note = done.parts.size() > 1 ? "قُسم الأرشيف إلى " + done.parts.size() + " ملفات.\n" : "";
+                if (done.parts.isEmpty()) { message("كل ملف محدد أكبر من 2 جيجابايت."); return; }
+                StringBuilder note = new StringBuilder("حُفظ في «التنزيلات»:");
+                for (File f : done.parts) note.append("\n").append(f.getName());
                 if (!done.tooBig.isEmpty())
-                    note += done.tooBig.size() + " ملف أكبر من 2 جيجابايت لن يُرسل، فلا تحذفه.";
-                new AlertDialog.Builder(this).setMessage(note)
-                        .setPositiveButton("إرسال", (d, w) -> deliver(app, done.parts))
-                        .setNegativeButton("إلغاء", null).show();
+                    note.append("\n\n").append(done.tooBig.size()).append(" ملف أكبر من 2 جيجابايت لم يدخل، فلا تحذفه.");
+                if (share && done.tooBig.isEmpty()) deliver(done.parts);
+                else if (share)
+                    new AlertDialog.Builder(this).setMessage(note)
+                            .setPositiveButton("مشاركة", (d, w) -> deliver(done.parts))
+                            .setNegativeButton("إغلاق", null).show();
+                else message(note.toString());
             });
         });
     }
 
-    /** إلى تليجرام فقط؛ أنت تختار المحادثة وتضغط إرسال. */
-    private void deliver(String app, List<File> parts) {
+    /** قائمة المشاركة في الجوال: تختار التطبيق الذي تريد. */
+    private void deliver(List<File> parts) {
         ArrayList<Uri> uris = new ArrayList<>();
         for (File f : parts) uris.add(OpenProvider.uriFor(f));
         Intent i;
@@ -286,38 +316,54 @@ public class ArchiveActivity extends Activity {
         ClipData clip = ClipData.newRawUri("", uris.get(0));
         for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
         i.setClipData(clip);
-        i.setType("application/zip").setPackage(app).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try { startActivity(i); } catch (Exception e) { message("تعذر فتح تليجرام."); }
+        i.setType("application/zip").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivity(Intent.createChooser(i, "مشاركة")); } catch (Exception e) { message("تعذرت المشاركة."); }
     }
 
     private void restore() {
-        List<File> numbers = new ArrayList<>(), files = new ArrayList<>();
-        for (File f : chosen()) (f.getParentFile().getName().equals("NUM") ? numbers : files).add(f);
-        confirm("استرجاع " + (files.size() + numbers.size()) + "؟"
-                + (numbers.isEmpty() ? "" : "\nالأرقام تُفتح في تطبيق جهات الاتصال لتستوردها."), () -> {
+        List<File> picked = chosen();
+        boolean numbers = false;
+        for (File f : picked) numbers |= f.getParentFile().getName().equals("NUM");
+        confirm("استرجاع " + picked.size() + "؟"
+                + (numbers ? "\nالأرقام تُفتح في تطبيق جهات الاتصال لتستوردها." : ""), () -> {
             start("جارٍ الاسترجاع…");
             work.execute(() -> {
-                int done = 0;
-                for (File f : files) {
-                    File to = Archive.restore(root, f);
-                    if (to == null) continue;
-                    done++;
-                    MediaScannerConnection.scanFile(getApplicationContext(), new String[]{to.getAbsolutePath()}, null, null);
-                }
-                File cards = numbers.isEmpty() ? null : join(numbers);
-                int restored = done;
+                String text = bringBack(picked);
                 runOnUiThread(() -> {
                     busy = false;
-                    changed |= restored > 0;
                     selected.clear();
                     reload();
-                    if (!files.isEmpty())
-                        Toast.makeText(this, "استُرجع " + restored + " من " + files.size(), Toast.LENGTH_LONG).show();
-                    if (cards != null) openCards(cards);
-                    else if (!numbers.isEmpty()) message("تعذر تجهيز الأرقام.");
+                    finishRestore(text);
                 });
             });
         });
+    }
+
+    private File pendingCards;
+
+    /** يرجع الملفات إلى أماكنها ويجمع الأرقام. يعمل في الخلفية. */
+    private String bringBack(List<File> picked) {
+        List<File> numbers = new ArrayList<>();
+        int done = 0, files = 0;
+        for (File f : picked) {
+            if (f.getParentFile().getName().equals("NUM")) { numbers.add(f); continue; }
+            files++;
+            File to = Archive.restore(root, f);
+            if (to == null) continue;
+            done++;
+            MediaScannerConnection.scanFile(getApplicationContext(), new String[]{to.getAbsolutePath()}, null, null);
+        }
+        if (done > 0) changed = true;
+        pendingCards = numbers.isEmpty() ? null : join(numbers);
+        String text = files > 0 ? "استُرجع " + done + " من " + files : "";
+        if (!numbers.isEmpty() && pendingCards == null) text += "\nتعذر تجهيز الأرقام.";
+        return text;
+    }
+
+    private void finishRestore(String text) {
+        if (!text.isEmpty()) Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+        if (pendingCards != null) openCards(pendingCards);
+        pendingCards = null;
     }
 
     /** يجمع بطاقات vcf في ملف واحد. تبقى في الأرشيف حتى تحذفها. */
@@ -358,15 +404,17 @@ public class ArchiveActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (code == 4 && result == RESULT_OK && data != null) importFrom(data.getData());
+        if (code == 4 && result == RESULT_OK && data != null) offer(data.getData());
     }
 
-    private void importFrom(Uri uri) {
+    private void importFrom(Uri uri, boolean everythingBack) {
         start("جارٍ الاستيراد…");
         work.execute(() -> {
             String text;
+            List<File> imported = new ArrayList<>();
             try (InputStream in = getContentResolver().openInputStream(uri)) {
                 Archive.Unpacked u = Archive.unpack(root, in);
+                imported.addAll(u.files);
                 text = "استُورد " + u.added + (u.same > 0 ? "\nموجود من قبل: " + u.same : "")
                         + (u.skipped > 0 ? "\nتُجوهل: " + u.skipped : "");
             } catch (Archive.NotSafi e) {
@@ -374,11 +422,14 @@ public class ArchiveActivity extends Activity {
             } catch (Exception e) {
                 text = "تعذر إكمال الاستيراد. تأكد من المساحة ومن سلامة الملف.";
             }
+            if (everythingBack && !imported.isEmpty()) text = bringBack(imported);
             String done = text;
             runOnUiThread(() -> {
                 busy = false;
                 reload();
-                if (!isFinishing()) message(done);
+                if (isFinishing()) return;
+                if (everythingBack) finishRestore(done);
+                else message(done);
             });
         });
     }

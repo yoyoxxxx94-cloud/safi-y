@@ -7,77 +7,113 @@ import android.graphics.Typeface;
 import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
-import org.json.JSONArray;
+import android.widget.ProgressBar;
+import android.content.res.ColorStateList;
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.function.Consumer;
 
 /** يفحص آخر إصدار منشور في GitHub وينزله، والتثبيت يؤكده المستخدم في شاشة أندرويد. */
 final class Updater {
     private static boolean downloading;
 
-    /** زران: «تحديث الصفحة»، و«تحديث التطبيق» وفيه رقم الإصدار (أحمر عند وجود أحدث). */
-    static LinearLayout bar(Activity a, Runnable reloadPage) {
+    private static final int GREY = Color.rgb(228, 228, 228), RED = Color.rgb(200, 30, 30);
+
+    /** زر فيه دائرة تدور ونص: كل النتيجة تظهر داخله. */
+    static final class Btn extends LinearLayout {
+        private final ProgressBar spin;
+        private final TextView label;
+        private Runnable later;
+
+        Btn(Activity a) {
+            super(a);
+            setGravity(Gravity.CENTER);
+            setPadding(Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9));
+            spin = new ProgressBar(a);
+            addView(spin, new LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
+            label = new TextView(a);
+            label.setTextSize(15);
+            label.setTypeface(Typeface.DEFAULT_BOLD);
+            label.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+            addView(label);
+            LayoutParams p = new LayoutParams(0, -2, 1);
+            p.setMargins(Ui.dp(this, 3), Ui.dp(this, 2), Ui.dp(this, 3), Ui.dp(this, 4));
+            setLayoutParams(p);
+        }
+
+        void show(String text, int color, boolean spinning) {
+            if (later != null) removeCallbacks(later);
+            later = null;
+            int ink = color == GREY ? Color.BLACK : Color.WHITE;
+            label.setText(text);
+            label.setTextColor(ink);
+            spin.setIndeterminateTintList(ColorStateList.valueOf(ink));
+            spin.setVisibility(spinning ? VISIBLE : GONE);
+            setBackground(Ui.box(this, color, 6, 0));
+            setEnabled(!spinning);
+        }
+
+        void then(Runnable next) { later = next; postDelayed(next, 3000); }
+    }
+
+    /** «تحديث الصفحات»: reload يستدعي done عند انتهائه. و«تحديث التطبيق» في الصفحة الأولى فقط. */
+    static LinearLayout bar(Activity a, Consumer<Runnable> reload) {
         LinearLayout row = new LinearLayout(a);
         row.setPadding(Ui.dp(row, 9), 0, Ui.dp(row, 9), 0);
-        TextView page = make(a);
-        page.setText("⟳ تحديث الصفحة");
-        page.setTextColor(Color.BLACK);
-        page.setBackground(Ui.box(page, Color.rgb(228, 228, 228), 6, 0));
+        Btn page = new Btn(a);
+        Runnable idle = () -> page.show("⟳ تحديث الصفحات", GREY, false);
+        idle.run();
         page.setOnClickListener(v -> {
-            reloadPage.run();
-            toast(a, "حُدّثت الصفحة");
+            page.show("جارٍ التحديث…", GREY, true);
+            long began = System.currentTimeMillis();
+            reload.accept(() -> page.postDelayed(() -> {
+                page.show("✓ الصفحات محدّثة", Ui.GREEN, false);
+                page.then(idle);
+            }, Math.max(0, 700 - (System.currentTimeMillis() - began))));
         });
-        TextView app = make(a);
-        paint(app, Ui.GREEN, BuildConfig.VERSION_CODE);
-        app.setOnClickListener(v -> check(a, app, true));
         row.addView(page);
-        row.addView(app);
         return row;
     }
 
-    /** زر «تحديث التطبيق» داخل الشريط. */
-    static TextView appButton(LinearLayout bar) { return (TextView) bar.getChildAt(1); }
-
-    private static TextView make(Activity a) {
-        TextView t = new TextView(a);
-        t.setTextSize(15);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(0, Ui.dp(t, 10), 0, Ui.dp(t, 10));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
-        p.setMargins(Ui.dp(t, 3), Ui.dp(t, 2), Ui.dp(t, 3), Ui.dp(t, 4));
-        t.setLayoutParams(p);
-        return t;
+    static Btn appButton(Activity a, LinearLayout bar) {
+        Btn app = new Btn(a);
+        paint(app, Ui.GREEN, BuildConfig.VERSION_CODE);
+        app.setOnClickListener(v -> check(a, app, true));
+        bar.addView(app);
+        return app;
     }
 
-    private static void paint(TextView t, int color, int number) {
-        t.setTextColor(Color.WHITE);
-        t.setBackground(Ui.box(t, color, 6, 0));
-        t.setText("⬇ تحديث التطبيق " + number);
+    private static void paint(Btn b, int color, int number) {
+        b.show("⬇ تحديث التطبيق " + number, color, false);
     }
 
     /** tap = ضغط المستخدم الزر: إن وُجد إصدار أحدث نُزّل مباشرة. */
-    static void check(Activity a, TextView button, boolean tap) {
-        if (BuildConfig.REPO.isEmpty()) return;
-        if (tap) toast(a, "جارٍ البحث عن إصدار جديد…");
+    static void check(Activity a, Btn button, boolean tap) {
+        if (BuildConfig.REPO.isEmpty() || downloading) return;
+        if (tap) button.show("جارٍ البحث…", GREY, true);
         new Thread(() -> {
             try {
                 int latest = latest();
                 a.runOnUiThread(() -> {
+                    if (downloading) return;
                     if (latest <= BuildConfig.VERSION_CODE) {
-                        paint(button, Ui.GREEN, BuildConfig.VERSION_CODE);
-                        if (tap) toast(a, "التطبيق على آخر إصدار");
+                        if (tap) {
+                            button.show("✓ على آخر إصدار", Ui.GREEN, false);
+                            button.then(() -> paint(button, Ui.GREEN, BuildConfig.VERSION_CODE));
+                        } else paint(button, Ui.GREEN, BuildConfig.VERSION_CODE);
                         return;
                     }
-                    paint(button, Color.rgb(200, 30, 30), latest);
+                    paint(button, RED, latest);
                     if (tap && !a.isFinishing())
-                        download(a, "https://github.com/" + BuildConfig.REPO
+                        download(a, button, latest, "https://github.com/" + BuildConfig.REPO
                                 + "/releases/download/v" + latest + "/app-debug.apk");
                 });
             } catch (Exception e) {
-                if (tap) a.runOnUiThread(() -> toast(a, "تعذر الاتصال بـ GitHub. تأكد من الإنترنت ثم أعد الضغط."));
+                if (tap) a.runOnUiThread(() -> {
+                    button.show("تعذر الاتصال", RED, false);
+                    button.then(() -> paint(button, Ui.GREEN, BuildConfig.VERSION_CODE));
+                });
             }
         }).start();
     }
@@ -110,28 +146,45 @@ final class Updater {
         return c;
     }
 
-    private static void download(Activity a, String url) {
+    private static void download(Activity a, Btn button, int number, String url) {
         if (downloading) return;
         downloading = true;
-        toast(a, "يوجد إصدار جديد، جارٍ تنزيله…");
+        button.show("جارٍ التنزيل…", RED, true);
         new Thread(() -> {
             File apk = new File(a.getExternalCacheDir(), "update.apk");
-            try (InputStream in = connect(url).getInputStream();
-                 OutputStream out = new FileOutputStream(apk)) {
-                byte[] buf = new byte[1 << 16];
-                for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+            try {
+                HttpURLConnection c = connect(url);
+                long total = c.getContentLength(), done = 0;
+                int shown = -1;
+                try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(apk)) {
+                    byte[] buf = new byte[1 << 14];
+                    for (int n; (n = in.read(buf)) > 0; ) {
+                        out.write(buf, 0, n);
+                        done += n;
+                        int percent = total > 0 ? (int) (done * 100 / total) : -1;
+                        if (percent != shown) {
+                            shown = percent;
+                            a.runOnUiThread(() -> button.show("جارٍ التنزيل " + percent + "%", RED, true));
+                        }
+                    }
+                }
             } catch (Exception e) {
                 apk.delete();
                 downloading = false;
-                a.runOnUiThread(() -> toast(a, "تعذر التنزيل"));
+                a.runOnUiThread(() -> {
+                    button.show("تعذر التنزيل، أعد الضغط", RED, false);
+                    button.then(() -> paint(button, RED, number));
+                });
                 return;
             }
             downloading = false;
-            a.runOnUiThread(() -> a.startActivity(new Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(OpenProvider.uriFor(apk), "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)));
+            a.runOnUiThread(() -> {
+                paint(button, RED, number);
+                a.startActivity(new Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(OpenProvider.uriFor(apk), "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            });
         }).start();
     }
 
-    private static void toast(Activity a, String s) { Toast.makeText(a, s, Toast.LENGTH_LONG).show(); }
 }
