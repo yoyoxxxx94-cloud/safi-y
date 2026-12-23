@@ -3,6 +3,7 @@ package com.safi.files;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -10,7 +11,9 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Matrix;
 import android.graphics.pdf.PdfRenderer;
+import android.media.ExifInterface;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -19,6 +22,7 @@ import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.text.format.DateUtils;
 import android.text.format.Formatter;
 import android.util.LruCache;
 import android.view.Gravity;
@@ -26,6 +30,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.*;
 import java.io.File;
+import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -45,7 +50,11 @@ public class MainActivity extends Activity {
     private SharedPreferences bin;                 // اسم الملف في السلة -> مساره الأصلي
     private List<Core.Item> all = new ArrayList<>();
     private List<List<Core.Item>> groups;          // null = لم يُفحص المكرر بعد
-    private final List<Object> rows = new ArrayList<>();   // Core.Item أو عنوان مجموعة
+    private static final int COLUMNS = 4;
+    /** صف في القائمة: Core.Item، أو Header، أو Core.Item[] لصف من شبكة الصور. */
+    private final List<Object> rows = new ArrayList<>();
+    private final List<Core.Item> visible = new ArrayList<>();   // كل ملفات الصفحة الحالية
+    private Button cancel;
     private final Set<File> selected = new HashSet<>();
     private String tab = "ALL";
     private boolean bySize, busy, scanned;
@@ -66,6 +75,8 @@ public class MainActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         status = text("", 16);
         top.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+        cancel = button("إلغاء", v -> { selected.clear(); refresh(); });
+        top.addView(cancel);
         top.addView(button("ترتيب", v -> {
             bySize = !bySize;
             toast(bySize ? "الأكبر أولًا" : "الأحدث أولًا");
@@ -84,9 +95,7 @@ public class MainActivity extends Activity {
 
         ListView list = new ListView(this);
         list.setAdapter(adapter);
-        list.setOnItemClickListener((p, v, pos, id) -> {
-            if (rows.get(pos) instanceof Core.Item) preview((Core.Item) rows.get(pos));
-        });
+        list.setDividerHeight(0);
         page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
 
         actions = new LinearLayout(this);
@@ -180,56 +189,115 @@ public class MainActivity extends Activity {
         }
 
         rows.clear();
+        visible.clear();
         if (tab.equals("DUP")) {
             if (groups != null)
                 for (List<Core.Item> g : groups) {
-                    rows.add(g.size() + " نسخ متطابقة • حجم الواحدة " + size(g.get(0).size));
-                    rows.addAll(g);
+                    rows.add(new Header(g.size() + " نسخ متطابقة • حجم الواحدة " + size(g.get(0).size), null));
+                    visible.addAll(g);
+                    boolean images = true;
+                    for (Core.Item i : g) images &= Core.type(i.file.getName()).equals("IMG");
+                    if (images) addGrid(g);
+                    else rows.addAll(g);
                 }
         } else {
-            List<Core.Item> items = new ArrayList<>();
             if (tab.equals("BIN")) {
                 File[] kids = new File(root, Core.TRASH).listFiles();
                 if (kids != null)
-                    for (File f : kids) if (f.isFile() && !f.getName().equals(".nomedia")) items.add(new Core.Item(f));
+                    for (File f : kids) if (f.isFile() && !f.getName().equals(".nomedia")) visible.add(new Core.Item(f));
             } else {
                 for (Core.Item i : all)
-                    if (tab.equals("ALL") || Core.type(i.file.getName()).equals(tab)) items.add(i);
+                    if (tab.equals("ALL") || Core.type(i.file.getName()).equals(tab)) visible.add(i);
             }
-            items.sort(bySize ? (a, b) -> Long.compare(b.size, a.size) : (a, b) -> Long.compare(b.time, a.time));
-            rows.addAll(items);
+            visible.sort(bySize ? (a, b) -> Long.compare(b.size, a.size) : (a, b) -> Long.compare(b.time, a.time));
+            if (!tab.equals("IMG")) rows.addAll(visible);
+            else {   // معرض: عنوان لكل يوم ثم شبكة
+                Map<String, List<Core.Item>> days = new LinkedHashMap<>();
+                for (Core.Item i : visible)
+                    days.computeIfAbsent(bySize ? "الأكبر أولًا" : day(i.time), k -> new ArrayList<>()).add(i);
+                for (Map.Entry<String, List<Core.Item>> d : days.entrySet()) {
+                    rows.add(new Header(d.getKey(), d.getValue()));
+                    addGrid(d.getValue());
+                }
+            }
         }
+        refresh();
+    }
+
+    private void addGrid(List<Core.Item> items) {
+        for (int k = 0; k < items.size(); k += COLUMNS)
+            rows.add(items.subList(k, Math.min(k + COLUMNS, items.size())).toArray(new Core.Item[0]));
+    }
+
+    private String day(long time) {
+        if (DateUtils.isToday(time)) return "اليوم";
+        if (DateUtils.isToday(time + DateUtils.DAY_IN_MILLIS)) return "أمس";
+        return new SimpleDateFormat("d MMMM yyyy", new Locale("ar")).format(new Date(time));
+    }
+
+    /** يحدّث القائمة والعداد وأزرار الأسفل دون إعادة بناء الصفحة. */
+    private void refresh() {
         adapter.notifyDataSetChanged();
+        boolean selecting = !selected.isEmpty();
+        cancel.setVisibility(selecting ? View.VISIBLE : View.GONE);
+        if (!busy && scanned)
+            status.setText(selecting ? "تم تحديد " + selected.size() : visible.size() + " ملف");
 
         actions.removeAllViews();
+        if (tab.equals("DUP")) actions.addView(button("حدد النسخ الزائدة", v -> {
+            selected.clear();
+            if (groups != null)
+                for (List<Core.Item> g : groups)
+                    for (int k = 1; k < g.size(); k++) selected.add(g.get(k).file);
+            refresh();
+        }));
+        if (!selecting) return;
         if (tab.equals("BIN")) {
             actions.addView(button("استرجاع", v -> restore()));
             actions.addView(button("حذف نهائي", v -> deleteForever()));
         } else {
-            if (tab.equals("DUP")) actions.addView(button("حدد النسخ الزائدة", v -> {
-                selected.clear();
-                if (groups != null)
-                    for (List<Core.Item> g : groups)
-                        for (int k = 1; k < g.size(); k++) selected.add(g.get(k).file);
-                counts();
-                adapter.notifyDataSetChanged();
-            }));
-            actions.addView(button("نقل للسلة", v -> moveToBin()));
-            actions.addView(button("إعادة تسمية", v -> rename()));
+            actions.addView(button("مشاركة", v -> share()));
+            actions.addView(button("حذف", v -> moveToBin()));
+            actions.addView(button("المزيد", v -> more()));
         }
-        if (!busy && scanned) counts();
     }
 
-    private void counts() {
-        int n = 0;
-        for (Object r : rows) if (r instanceof Core.Item) n++;
-        status.setText(n + " ملف • المحدد " + selected.size());
+    private void more() {
+        new AlertDialog.Builder(this)
+                .setItems(new String[]{"تحديد الكل", "إعادة تسمية", "معلومات"}, (d, which) -> {
+                    if (which == 0) {
+                        for (Core.Item i : visible) selected.add(i.file);
+                        refresh();
+                    } else if (which == 1) rename();
+                    else {
+                        long total = 0;
+                        for (Core.Item i : chosen()) total += i.size;
+                        String info = "العدد: " + chosen().size() + "\nالحجم: " + size(total);
+                        if (chosen().size() == 1) info += "\n" + chosen().get(0).file.getPath();
+                        new AlertDialog.Builder(this).setMessage(info).setPositiveButton("إغلاق", null).show();
+                    }
+                }).show();
+    }
+
+    private void share() {
+        ArrayList<Uri> uris = new ArrayList<>();
+        for (Core.Item i : chosen()) uris.add(OpenProvider.uriFor(i.file));
+        if (uris.isEmpty()) return;
+        if (uris.size() > 100) { toast("شارك 100 ملف على الأكثر في المرة"); return; }
+        ClipData clip = ClipData.newRawUri("", uris.get(0));
+        for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
+        Intent send = new Intent(Intent.ACTION_SEND_MULTIPLE)
+                .setType(tab.equals("IMG") ? "image/*" : "*/*")
+                .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(clip);
+        startActivity(Intent.createChooser(send, "مشاركة"));
     }
 
     private List<Core.Item> chosen() {
         List<Core.Item> out = new ArrayList<>();
-        for (Object r : rows)
-            if (r instanceof Core.Item && selected.contains(((Core.Item) r).file)) out.add((Core.Item) r);
+        for (Core.Item i : visible)
+            if (selected.contains(i.file)) out.add(i);
         return out;
     }
 
@@ -354,7 +422,17 @@ public class MainActivity extends Activity {
                 while (o.outWidth / (o.inSampleSize * 2) >= width || o.outHeight / o.inSampleSize > 4096)
                     o.inSampleSize *= 2;
                 o.inJustDecodeBounds = false;
-                return BitmapFactory.decodeFile(f.getPath(), o);
+                Bitmap b = BitmapFactory.decodeFile(f.getPath(), o);
+                if (b == null) return null;
+                int turn = new ExifInterface(f.getPath())
+                        .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                int degrees = turn == ExifInterface.ORIENTATION_ROTATE_90 ? 90
+                        : turn == ExifInterface.ORIENTATION_ROTATE_180 ? 180
+                        : turn == ExifInterface.ORIENTATION_ROTATE_270 ? 270 : 0;
+                if (degrees == 0) return b;
+                Matrix m = new Matrix();
+                m.postRotate(degrees);
+                return Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
             }
             if (type.equals("PDF")) {
                 try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
@@ -403,23 +481,125 @@ public class MainActivity extends Activity {
         try { startActivity(i); } catch (Exception e) { toast("لا يوجد تطبيق يفتح هذا الملف"); }
     }
 
+    private static final class Header {
+        final String title; final List<Core.Item> items;   // null = بلا مربع تحديد
+        Header(String title, List<Core.Item> items) { this.title = title; this.items = items; }
+    }
+
+    private void toggle(File f) {
+        if (!selected.remove(f)) selected.add(f);
+        refresh();
+    }
+
+    /** يضع الصورة المصغرة، ويحملها في الخلفية إن لم تكن محفوظة. */
+    private void thumbnail(ImageView image, Core.Item item, int width) {
+        String key = item.file.getPath() + item.time + ":" + width;
+        image.setTag(key);
+        Bitmap have = cache.get(key);
+        if (have != null) { image.setImageBitmap(have); return; }
+        String type = Core.type(item.file.getName());
+        boolean drawable = type.equals("IMG") || type.equals("PDF");
+        if (drawable) image.setImageDrawable(null);
+        else image.setImageResource(android.R.drawable.ic_menu_agenda);
+        if (drawable)
+            thumbs.execute(() -> {
+                if (!key.equals(image.getTag())) return;
+                Bitmap b = picture(item.file, width);
+                if (b == null) return;
+                cache.put(key, b);
+                runOnUiThread(() -> { if (key.equals(image.getTag())) image.setImageBitmap(b); });
+            });
+    }
+
     private class Rows extends BaseAdapter {
         @Override public int getCount() { return rows.size(); }
         @Override public Object getItem(int p) { return rows.get(p); }
         @Override public long getItemId(int p) { return p; }
-        @Override public int getViewTypeCount() { return 2; }
-        @Override public int getItemViewType(int p) { return rows.get(p) instanceof String ? 0 : 1; }
+        @Override public int getViewTypeCount() { return 3; }
+        @Override public int getItemViewType(int p) {
+            return rows.get(p) instanceof Header ? 0 : rows.get(p) instanceof Core.Item ? 1 : 2;
+        }
 
         @Override public View getView(int p, View old, ViewGroup parent) {
             Object row = rows.get(p);
-            if (row instanceof String) {
-                TextView t = old != null ? (TextView) old : text("", 14);
-                t.setBackgroundColor(Color.rgb(232, 238, 248));
-                t.setText((String) row);
-                return t;
+            if (row instanceof Header) return header((Header) row, (LinearLayout) old);
+            if (row instanceof Core.Item) return line((Core.Item) row, (LinearLayout) old);
+            return grid((Core.Item[]) row, (LinearLayout) old, parent.getWidth());
+        }
+
+        private View header(Header h, LinearLayout line) {
+            if (line == null) {
+                line = new LinearLayout(MainActivity.this);
+                line.setGravity(Gravity.CENTER_VERTICAL);
+                line.addView(text("", 18), new LinearLayout.LayoutParams(0, -2, 1));
+                line.addView(new CheckBox(MainActivity.this));
             }
-            Core.Item item = (Core.Item) row;
-            LinearLayout line = (LinearLayout) old;
+            ((TextView) line.getChildAt(0)).setText(h.title);
+            CheckBox box = (CheckBox) line.getChildAt(1);
+            box.setOnCheckedChangeListener(null);
+            box.setVisibility(h.items == null || selected.isEmpty() ? View.GONE : View.VISIBLE);
+            boolean whole = h.items != null;
+            if (h.items != null)
+                for (Core.Item i : h.items) whole &= selected.contains(i.file);
+            box.setChecked(whole);
+            box.setOnCheckedChangeListener((v, on) -> {
+                for (Core.Item i : h.items)
+                    if (on) selected.add(i.file); else selected.remove(i.file);
+                refresh();
+            });
+            return line;
+        }
+
+        private View grid(Core.Item[] items, LinearLayout line, int width) {
+            if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
+            int side = width / COLUMNS;
+            if (line == null) {
+                line = new LinearLayout(MainActivity.this);
+                for (int k = 0; k < COLUMNS; k++) {
+                    FrameLayout cell = new FrameLayout(MainActivity.this);
+                    cell.setPadding(dp(1), dp(1), dp(1), dp(1));
+                    ImageView image = new ImageView(MainActivity.this);
+                    image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    image.setBackgroundColor(Color.rgb(225, 225, 225));
+                    cell.addView(image, new FrameLayout.LayoutParams(-1, -1));
+                    CheckBox box = new CheckBox(MainActivity.this);
+                    box.setClickable(false);
+                    box.setFocusable(false);
+                    cell.addView(box, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
+                    TextView expand = text("⤢", 18);
+                    expand.setTextColor(Color.WHITE);
+                    expand.setBackgroundColor(Color.argb(110, 0, 0, 0));
+                    expand.setPadding(dp(8), dp(2), dp(8), dp(2));
+                    cell.addView(expand, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
+                    line.addView(cell);
+                }
+            }
+            for (int k = 0; k < COLUMNS; k++) {
+                FrameLayout cell = (FrameLayout) line.getChildAt(k);
+                cell.setLayoutParams(new LinearLayout.LayoutParams(side, side));
+                if (k >= items.length) {
+                    cell.setVisibility(View.INVISIBLE);
+                    cell.getChildAt(0).setTag(null);
+                    continue;
+                }
+                Core.Item item = items[k];
+                cell.setVisibility(View.VISIBLE);
+                thumbnail((ImageView) cell.getChildAt(0), item, side);
+                boolean selecting = !selected.isEmpty();
+                CheckBox box = (CheckBox) cell.getChildAt(1);
+                box.setVisibility(selecting ? View.VISIBLE : View.GONE);
+                box.setChecked(selected.contains(item.file));
+                cell.getChildAt(2).setVisibility(selecting ? View.VISIBLE : View.GONE);
+                cell.getChildAt(2).setOnClickListener(v -> preview(item));
+                cell.setOnClickListener(v -> {
+                    if (selected.isEmpty()) preview(item); else toggle(item.file);
+                });
+                cell.setOnLongClickListener(v -> { toggle(item.file); return true; });
+            }
+            return line;
+        }
+
+        private View line(Core.Item item, LinearLayout line) {
             if (line == null) {
                 line = new LinearLayout(MainActivity.this);
                 line.setGravity(Gravity.CENTER_VERTICAL);
@@ -427,7 +607,7 @@ public class MainActivity extends Activity {
                 CheckBox box = new CheckBox(MainActivity.this);
                 box.setFocusable(false);
                 line.addView(box);
-                line.addView(new ImageView(MainActivity.this), new LinearLayout.LayoutParams(dp(56), dp(72)));
+                line.addView(new ImageView(MainActivity.this), new LinearLayout.LayoutParams(dp(72), dp(80)));
                 TextView t = text("", 14);
                 t.setMaxLines(4);
                 t.setEllipsize(TextUtils.TruncateAt.END);
@@ -438,32 +618,22 @@ public class MainActivity extends Activity {
             box.setChecked(selected.contains(item.file));
             box.setOnCheckedChangeListener((v, on) -> {
                 if (on) selected.add(item.file); else selected.remove(item.file);
-                counts();
+                refresh();
             });
+            line.setOnClickListener(v -> {
+                if (selected.isEmpty()) preview(item); else toggle(item.file);
+            });
+            line.setOnLongClickListener(v -> { toggle(item.file); return true; });
 
             String where = item.file.getParent();
-            if (tab.equals("BIN")) where = bin.getString(item.file.getName(), where);
-            ((TextView) line.getChildAt(2)).setText(item.file.getName().replaceFirst(
-                    tab.equals("BIN") ? "^\\d+__" : "^$", "")
-                    + "\n" + size(item.size) + "\n" + where.replace(root.getPath(), "الذاكرة"));
-
-            ImageView image = (ImageView) line.getChildAt(1);
-            String key = item.file.getPath() + item.time;
-            image.setTag(key);
-            Bitmap have = cache.get(key);
-            String type = Core.type(item.file.getName());
-            if (have != null) image.setImageBitmap(have);
-            else {
-                image.setImageResource(android.R.drawable.ic_menu_agenda);
-                if (type.equals("IMG") || type.equals("PDF"))
-                    thumbs.execute(() -> {
-                        if (!key.equals(image.getTag())) return;
-                        Bitmap b = picture(item.file, dp(56));
-                        if (b == null) return;
-                        cache.put(key, b);
-                        runOnUiThread(() -> { if (key.equals(image.getTag())) image.setImageBitmap(b); });
-                    });
+            String name = item.file.getName();
+            if (tab.equals("BIN")) {
+                where = bin.getString(name, where);
+                name = name.replaceFirst("^\\d+__", "");
             }
+            ((TextView) line.getChildAt(2)).setText(name + "\n" + size(item.size) + "\n"
+                    + where.replace(root.getPath(), "الذاكرة"));
+            thumbnail((ImageView) line.getChildAt(1), item, dp(72));
             return line;
         }
     }
