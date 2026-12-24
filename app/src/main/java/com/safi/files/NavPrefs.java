@@ -7,7 +7,7 @@ import java.util.*;
 final class NavPrefs {
     /** الرمز، ثم الاسم القصير تحت الأيقونة. */
     static final String[][] ALL = {
-            {"VID", "الفيديو"}, {"IMG", "الصور"}, {"AUDIO", "الصوتيات"}, {"NUM", "الأرقام"},
+            {"VID", "الفيديو"}, {"IMG", "الصور"}, {"AUDIO", "الصوتيات"}, {"NUM", "الأرقام"}, {"SAVED", "المحفوظة"},
             {"SHOT", "اللقطات"}, {"PDF", "PDF"}, {"OFFICE", "أوفيس"}, {"HTML", "HTML"}, {"ZIP", "ZIP"},
             {"BACKUP", "النسخ"}, {"APK", "APK"}, {"LEFT", "المخلفات"}, {"EMPTY", "الفارغة"}, {"MHT", "MHT"},
             {"TXT", "نصوص"}, {"JSON", "JSON"}, {"CODE", "برمجة"}, {"SVG", "SVG"}, {"D3", "مجسمات"},

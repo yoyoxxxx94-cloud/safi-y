@@ -52,6 +52,7 @@ public class MainActivity extends Activity {
 
     /** أقسام «المزيد»: الرمز، الاسم، شرح مبسط. */
     private static final String[][] MORE = {
+            {"SAVED", "أرقامي المحفوظة", "نسخ من جهات اتصال اخترت حفظها."},
             {"LEFT", "المخلفات", "مجلدات فارغة وملفات تثبيت ومؤقتة، وبقايا قد تكون لتطبيقات محذوفة."},
             {"EMPTY", "المجلدات الفارغة", "مجلدات لا شيء فيها. مجلدات الجوال الأساسية وواتساب وتليجرام لا تظهر."},
             {"SHOT", "لقطات الشاشة", "صور التقطتها لشاشة الجوال. كثير منها مؤقت."},
@@ -82,6 +83,7 @@ public class MainActivity extends Activity {
             case "VID": return R.drawable.nav_vid;
             case "AUDIO": return R.drawable.nav_audio;
             case "NUM": return R.drawable.nav_num;
+            case "SAVED": return R.drawable.cat_saved;
             case "PREFS": return R.drawable.cat_prefs;
             case "DOC": case "XLS": case "PPT": return R.drawable.cat_office;
             case "LEFT": return R.drawable.cat_left;
@@ -268,13 +270,13 @@ public class MainActivity extends Activity {
 
     /** أقسام تفتح في صفحة مستقلة. */
     private static boolean outside(String key) {
-        return key.equals("NUM") || key.equals("LEFT") || key.equals("EMPTY");
+        return key.equals("NUM") || key.equals("SAVED") || key.equals("LEFT") || key.equals("EMPTY");
     }
 
     private void go(String next) {
         if (next.equals("PREFS")) { preferences(); return; }
-        if (next.equals("NUM")) {
-            startActivity(new Intent(this, ContactsActivity.class));
+        if (next.equals("NUM") || next.equals("SAVED")) {
+            startActivity(new Intent(this, ContactsActivity.class).putExtra("saved", next.equals("SAVED")));
             overridePendingTransition(0, 0);
             return;
         }
@@ -677,6 +679,9 @@ public class MainActivity extends Activity {
                     + counts.getOrDefault("PPT", 0));
             counts.put("LEFT", leftovers);
             counts.put("EMPTY", emptyFolders);
+            String[] copies = new File(Environment.getExternalStorageDirectory(), Archive.DIR + "/SAVED")
+                    .list((d, n) -> n.endsWith(".vcf"));
+            counts.put("SAVED", copies == null ? 0 : copies.length);
         } else if (dups) {
             List<List<Core.Item>> groups = found.get(tab);
             if (groups == null) {

@@ -55,7 +55,7 @@ final class Phonebook {
         return r;
     }
 
-    private static String name(List<VCard.Field> card) {
+    static String name(List<VCard.Field> card) {
         String spare = "";
         for (VCard.Field f : card) {
             if (f.name.equals("FN") && !f.text().isEmpty()) return f.text();
@@ -78,6 +78,44 @@ final class Phonebook {
             if (!found) return false;
         }
         return numbers > 0;
+    }
+
+    /** يغير الاسم (إن لم يكن فارغًا) والأرقام بكل أشكال كتابتها. */
+    static boolean change(ContentResolver resolver, long contact, String name, Map<String, String> numbers) {
+        ArrayList<ContentProviderOperation> ops = new ArrayList<>();
+        String[] columns = {Data._ID, Data.MIMETYPE, Phone.NUMBER, Data.IS_READ_ONLY};
+        boolean first = true;
+        try (Cursor c = resolver.query(Data.CONTENT_URI, columns, Data.CONTACT_ID + "=?",
+                new String[]{String.valueOf(contact)}, null)) {
+            while (c != null && c.moveToNext()) {
+                if (c.getInt(3) != 0) continue;
+                Uri row = android.content.ContentUris.withAppendedId(Data.CONTENT_URI, c.getLong(0));
+                String type = c.getString(1);
+                if (!name.isEmpty() && StructuredName.CONTENT_ITEM_TYPE.equals(type)) {
+                    ContentProviderOperation.Builder b = ContentProviderOperation.newUpdate(row)
+                            .withValue(StructuredName.DISPLAY_NAME, name)
+                            .withValue(StructuredName.GIVEN_NAME, name)
+                            .withValue(StructuredName.FAMILY_NAME, null)
+                            .withValue(StructuredName.MIDDLE_NAME, null)
+                            .withValue(StructuredName.PREFIX, null)
+                            .withValue(StructuredName.SUFFIX, null);
+                    if (first) b.withValue(Data.IS_SUPER_PRIMARY, 1);
+                    first = false;
+                    ops.add(b.build());
+                } else if (Phone.CONTENT_ITEM_TYPE.equals(type) && c.getString(2) != null) {
+                    String key = Core.phoneKey(c.getString(2));
+                    for (Map.Entry<String, String> n : numbers.entrySet()) {
+                        boolean this_ = key.isEmpty() ? n.getKey().equals(c.getString(2).trim())
+                                : key.equals(Core.phoneKey(n.getKey()));
+                        if (this_) ops.add(ContentProviderOperation.newUpdate(row)
+                                .withValue(Phone.NUMBER, n.getValue()).build());
+                    }
+                }
+            }
+            if (ops.isEmpty()) return false;
+            resolver.applyBatch(ContactsContract.AUTHORITY, ops);
+            return true;
+        } catch (Exception failed) { return false; }
     }
 
     private static ContentProviderOperation.Builder row(String type) {

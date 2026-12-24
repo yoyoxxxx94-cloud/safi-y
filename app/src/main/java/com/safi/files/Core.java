@@ -182,6 +182,39 @@ final class Core {
         return d.length() > 9 ? d.substring(d.length() - 9) : d.toString();
     }
 
+    /** كل رقم مرة واحدة مهما اختلفت كتابته. */
+    static List<String> uniqueNumbers(Collection<String> numbers) {
+        Map<String, String> one = new LinkedHashMap<>();
+        for (String n : numbers) {
+            String key = phoneKey(n);
+            one.putIfAbsent(key.isEmpty() ? n.trim() : key, n.trim());
+        }
+        return new ArrayList<>(one.values());
+    }
+
+    /** للبحث: بلا تشكيل، والهمزات ألف، والتاء المربوطة هاء. */
+    static String plain(String s) {
+        return s.toLowerCase(Locale.ROOT).replaceAll("[\\u064B-\\u0652\\u0640]", "")
+                .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ة', 'ه').replace('ى', 'ي').trim();
+    }
+
+    /** يطابق الاسم، أو جزءًا من رقم إن كان المكتوب أرقامًا. */
+    static boolean found(String query, String name, Collection<String> numbers) {
+        String q = plain(query);
+        if (q.isEmpty() || plain(name).contains(q)) return true;
+        if (!q.matches("[\\p{Nd} +()-]+")) return false;
+        String digits = digits(q).replaceFirst("^0+", "");
+        if (digits.isEmpty()) return false;
+        for (String n : numbers) if (digits(n).contains(digits)) return true;
+        return false;
+    }
+
+    private static String digits(String s) {
+        StringBuilder d = new StringBuilder();
+        for (char c : s.toCharArray()) if (Character.isDigit(c)) d.append(Character.digit(c, 10));
+        return d.toString();
+    }
+
     /** true إن بقيت في كل مجموعة مكررة جهة اتصال واحدة على الأقل غير محددة. */
     static boolean keepsOne(Collection<? extends Set<Long>> groups, Set<Long> selected) {
         for (Set<Long> g : groups)
