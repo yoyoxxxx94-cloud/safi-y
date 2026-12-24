@@ -22,7 +22,7 @@ final class Archive {
     static final String[][] KINDS = {
             {"IMG", "الصور"}, {"VID", "الفيديو"}, {"NUM", "الأرقام"}, {"PDF", "PDF"}, {"AUDIO", "الصوتيات"},
             {"DOC", "ملفات Word"}, {"XLS", "ملفات Excel"}, {"PPT", "عروض PowerPoint"}, {"HTML", "ملفات HTML"},
-            {"MHT", "صفحات MHT"}, {"TXT", "ملفات نصية"}, {"ZIP", "ملفات مضغوطة"}, {"APK", "تطبيقات APK"},
+            {"MHT", "صفحات MHT"}, {"TXT", "ملفات نصية"}, {"ZIP", "ملفات مضغوطة"}, {"BACKUP", "نسخ احتياطية"}, {"APK", "تطبيقات APK"},
             {"JSON", "ملفات JSON"}, {"CODE", "ملفات برمجة"}, {"SVG", "رسومات SVG"}, {"D3", "مجسمات"},
             {"SKILL", "مهارات SKILL"}, {"OFD", "ملفات OFD"}, {"EBOOK", "كتب إلكترونية"},
             {"CARD", "جهات ومواعيد"}, {"DESIGN", "ملفات تصميم"}, {"FONT", "خطوط"}, {"OTHER", "ملفات أخرى"}};
@@ -99,7 +99,7 @@ final class Archive {
     /** ينقل ملفًا إلى الأرشيف ويحفظ مكانه الأصلي. يعيد null إن تعذر. */
     static synchronized File add(File root, File f) {
         try {
-            File to = Core.free(new File(folder(root, Core.type(f.getName())), f.getName()));
+            File to = Core.free(new File(folder(root, Core.kind(f)), f.getName()));
             String path = f.getAbsolutePath(), base = root.getAbsolutePath() + File.separator;
             if (!f.renameTo(to) && !move(f, to)) return null;
             forgetAway(root, key(to));   // اسم أُعيد استعماله: لا يرث مكان ملف حُذف
@@ -131,7 +131,7 @@ final class Archive {
             String name = path != null ? new File(path).getName() : f.getName().replaceFirst("^\\d+__", "");
             if (name.startsWith(".") || name.isEmpty()) name = f.getName();
             try {
-                File to = Core.free(new File(folder(root, Core.type(name)), name));
+                File to = Core.free(new File(folder(root, Core.isBackup(name) || isSafi(f) ? "BACKUP" : Core.type(name)), name));
                 if (!f.renameTo(to)) continue;
                 if (path != null && path.startsWith(base)) map.put(key(to), path.substring(base.length()));
                 moved++;

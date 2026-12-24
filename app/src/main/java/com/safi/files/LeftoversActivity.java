@@ -228,7 +228,7 @@ public class LeftoversActivity extends Activity {
     private void ask() {
         if (busy) return;
         new AlertDialog.Builder(this)
-                .setMessage("حذف " + selected.size() + "؟\nالملفات تنتقل إلى الأرشيف. أما المجلدات الفارغة فتُحذف.")
+                .setMessage("حذف " + selected.size() + "؟\nالملفات تنتقل إلى الأرشيف. أما المجلدات الفارغة فتُحذف." + Core.warning(selected))
                 .setPositiveButton("نعم", (d, w) -> clean())
                 .setNegativeButton("إلغاء", null).show();
     }

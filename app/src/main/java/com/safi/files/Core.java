@@ -48,6 +48,35 @@ final class Core {
         }
     }
 
+    /** تخمين من الاسم والامتداد: نسخة لاسترجاع إعدادات أو بيانات. */
+    static boolean isBackup(String name) {
+        String n = name.toLowerCase(Locale.ROOT);
+        if (n.matches(".*\\.(bak|backup|k9s|crypt12|crypt14|crypt15)")) return true;
+        String type = type(name);   // الكلمة وحدها لا تكفي في الصور والمستندات
+        if (!(type.equals("ZIP") || type.equals("JSON") || type.equals("CODE") || type.equals("TXT") || type.equals("OTHER")))
+            return false;
+        return n.contains("backup") || n.contains("export") || n.contains("نسخة احتياطية")
+                || n.contains("نسخه احتياطيه") || n.contains("نسخة_احتياطية") || n.contains("أرشيف صافي");
+    }
+
+    private static final Map<String, Boolean> SAFI_ZIPS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** قسم الملف: «نسخ احتياطية» تسبق نوعه. ويُعرف أرشيف صافي من محتواه ولو تغير اسمه. */
+    static String kind(File f) {
+        String name = f.getName();
+        if (isBackup(name)) return "BACKUP";
+        if (name.toLowerCase(Locale.ROOT).endsWith(".zip") && SAFI_ZIPS.computeIfAbsent(
+                f.getPath() + ":" + f.length() + ":" + f.lastModified(), k -> Archive.isSafi(f))) return "BACKUP";
+        return type(name);
+    }
+
+    /** سطر تنبيه يضاف إلى سؤال الحذف. */
+    static String warning(Iterable<File> files) {
+        int n = 0;
+        for (File f : files) if (kind(f).equals("BACKUP")) n++;
+        return n == 0 ? "" : "\n\n⚠️ منها " + n + " نسخة احتياطية. تأكد أنك لا تحتاجها.";
+    }
+
     /** كل الملفات. تُتجاوز المجلدات المخفية والروابط ومجلد Android والسلة. */
     static List<Item> scan(File root) {
         List<Item> out = new ArrayList<>();

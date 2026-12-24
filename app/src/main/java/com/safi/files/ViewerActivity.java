@@ -13,6 +13,7 @@ import android.graphics.Typeface;
 import android.media.MediaScannerConnection;
 import android.os.Environment;
 import android.webkit.WebResourceResponse;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -68,8 +69,8 @@ public class ViewerActivity extends Activity {
         page.setBackgroundColor(Color.WHITE);
         top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = Ui.text(this, file.getName(), 14);
-        name.setMaxLines(2);
+        TextView name = Ui.text(this, (Core.kind(file).equals("BACKUP") ? "💾 نسخة احتياطية\n" : "") + file.getName(), 14);
+        name.setMaxLines(3);
         name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         boolean temp = getIntent().getBooleanExtra("temp", false);   // ملف أُخرج من داخل ZIP
@@ -275,7 +276,8 @@ public class ViewerActivity extends Activity {
     }
 
     private void delete() {
-        new AlertDialog.Builder(this).setMessage("حذف هذا الملف؟\nينتقل إلى الأرشيف، وترجعه متى شئت.")
+        new AlertDialog.Builder(this).setMessage("حذف هذا الملف؟\nينتقل إلى الأرشيف، وترجعه متى شئت."
+                + Core.warning(Collections.singletonList(file)))
                 .setPositiveButton("نعم", (d, w) -> {
                     if (player != null) player.stopPlayback();
                     if (Archive.add(Environment.getExternalStorageDirectory(), file) == null) {

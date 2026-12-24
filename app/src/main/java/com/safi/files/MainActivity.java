@@ -54,6 +54,7 @@ public class MainActivity extends Activity {
             {"MHT", "صفحات محفوظة MHT", "صفحات من الإنترنت حفظتها من كروم لقراءتها دون اتصال."},
             {"TXT", "ملفات نصية TXT وMD", "ملاحظات ونصوص بسيطة. وملفات MD مثل README تشرح البرامج والمشاريع."},
             {"ZIP", "ملفات مضغوطة ZIP", "حقيبة تجمع عدة ملفات. قد تكون مشروعًا أو نسخة احتياطية، فافتحها قبل حذفها."},
+            {"BACKUP", "نسخ احتياطية", "ملفات لاسترجاع إعداداتك أو بياناتك. تأكد أنك لا تحتاجها قبل حذفها."},
             {"APK", "تطبيقات APK", "ملفات تثبيت التطبيقات. بعد التثبيت لا تحتاجها غالبًا."},
             {"JSON", "ملفات JSON", "بيانات تحفظها التطبيقات، وكثير منها نسخ احتياطية. انتبه قبل حذفها."},
             {"CODE", "ملفات برمجة", "أكواد برمجية (js وpy وغيرها). تهم من يبرمج أو يصنع تطبيقًا."},
@@ -351,7 +352,7 @@ public class MainActivity extends Activity {
     private List<Core.Item> ofType(String type) {
         List<Core.Item> out = new ArrayList<>();
         for (Core.Item i : all) {
-            String kind = Core.type(i.file.getName());
+            String kind = Core.kind(i.file);
             if (type.equals("OFFICE") ? (office.isEmpty()
                     ? kind.equals("DOC") || kind.equals("XLS") || kind.equals("PPT") : kind.equals(office))
                     : kind.equals(type)) out.add(i);
@@ -462,7 +463,7 @@ public class MainActivity extends Activity {
         visible.clear();
         if (tab.equals("MORE")) {
             counts.clear();
-            for (Core.Item i : all) counts.merge(Core.type(i.file.getName()), 1, Integer::sum);
+            for (Core.Item i : all) counts.merge(Core.kind(i.file), 1, Integer::sum);
             Collections.addAll(rows, MORE);   // كلها ثابتة، ولو كانت 0
             counts.put("OFFICE", counts.getOrDefault("DOC", 0) + counts.getOrDefault("XLS", 0)
                     + counts.getOrDefault("PPT", 0));
@@ -673,7 +674,8 @@ public class MainActivity extends Activity {
         List<Core.Item> picked = chosen();
         if (busy || picked.isEmpty()) return;
         boolean dup = dups;
-        confirm("حذف " + picked.size() + " ملف؟\nينتقل إلى الأرشيف، وترجعه متى شئت.", () -> {
+        confirm("حذف " + picked.size() + " ملف؟\nينتقل إلى الأرشيف، وترجعه متى شئت."
+                + Core.warning(selected), () -> {
             busy = true;
             status.setText("جارٍ النقل…");
             Set<File> marked = new HashSet<>(selected);
@@ -1063,6 +1065,7 @@ public class MainActivity extends Activity {
                 for (String[] k : OFFICE) if (k[0].equals(Core.type(name))) kind = k[1] + " • ";
             String details = name + "\n" + kind + size(item.size) + "\n" + (card != null && where.startsWith(card.getPath())
                     ? where.replace(card.getPath(), "الذاكرة") : where.replace(root.getPath(), "الجهاز"));
+            if (Core.kind(item.file).equals("BACKUP")) details = "💾 نسخة احتياطية\n" + details;
             if (!mark(item).isEmpty()) details = mark(item) + "\n" + details;
             TextView label = (TextView) line.getChildAt(2);
             label.setMaxLines(7);

@@ -524,7 +524,7 @@ public class ArchiveActivity extends Activity {
     private void delete() {
         List<File> files = chosen();
         confirm("حذف " + files.size() + " من الأرشيف نهائيًا؟ لا يمكن التراجع.\n"
-                + "إن كنت أرسلتها إلى تليجرام فتأكد أولًا أنها وصلت.", () -> {
+                + "إن كنت أرسلتها إلى تليجرام فتأكد أولًا أنها وصلت." + Core.warning(files), () -> {
             for (File f : files) f.delete();
             selected.clear();
             reload();
@@ -613,10 +613,10 @@ public class ArchiveActivity extends Activity {
             }
             File f = (File) row;
             TextView t = Ui.text(ArchiveActivity.this, "", 15);
-            t.setText(Ui.red(f.getName() + "\n" + (f.length() == 0 ? Ui.ZERO
+            t.setText(Ui.red((opened.equals("BACKUP") ? "💾 نسخة احتياطية\n" : "") + f.getName() + "\n" + (f.length() == 0 ? Ui.ZERO
                     : Formatter.formatShortFileSize(ArchiveActivity.this, f.length()))));
             t.setSingleLine(false);
-            t.setMaxLines(3);
+            t.setMaxLines(4);
             t.setEllipsize(TextUtils.TruncateAt.END);
             line.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
             box.setChecked(selected.contains(f));
