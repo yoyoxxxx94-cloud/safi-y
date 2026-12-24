@@ -134,38 +134,55 @@ final class Ui {
         return t;
     }
 
-    /** شريط الأرشيف البارز أعلى الصفحات. */
-    static TextView archiveBar(Activity a) {
-        TextView t = text(a, "", 16);
-        t.setSingleLine(true);
-        t.setGravity(Gravity.CENTER);
+    /** زر الأرشيف بجوار التحديث: الاسم، ثم الحذف والاستيراد والتصدير، ثم العدد. */
+    static LinearLayout archiveButton(Activity a, LinearLayout bar) {
+        LinearLayout row = new LinearLayout(a);
+        row.setGravity(Gravity.CENTER);
+        row.setBackground(box(row, Color.WHITE, 20, BLUE));
+        row.addView(word(a, "أرشيف"));
+        for (int picture : new int[]{R.drawable.act_delete, R.drawable.act_import, R.drawable.act_export}) {
+            android.widget.ImageView icon = new android.widget.ImageView(a);
+            icon.setImageResource(picture);
+            icon.setImageTintList(ColorStateList.valueOf(BLUE));
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(row, 18), dp(row, 18));
+            size.setMarginStart(dp(row, 6));
+            row.addView(icon, size);
+        }
+        row.addView(word(a, ""));
+        row.setOnClickListener(v -> a.startActivity(new android.content.Intent(a, ArchiveActivity.class)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 1.3f);
+        p.setMargins(dp(row, 4), 0, dp(row, 4), 0);
+        bar.addView(row, p);
+        count(row);
+        return row;
+    }
+
+    private static TextView word(Activity a, String s) {
+        TextView t = new TextView(a);
+        t.setText(s);
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 12);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(Color.WHITE);
-        t.setBackground(fade(t, SKY, GradientDrawable.Orientation.TOP_BOTTOM, 24));
-        t.setPadding(dp(t, 12), dp(t, 12), dp(t, 12), dp(t, 12));
-        t.setOnClickListener(v -> a.startActivity(new android.content.Intent(a, ArchiveActivity.class)));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.setMargins(dp(t, 12), dp(t, 4), dp(t, 12), dp(t, 2));
-        t.setLayoutParams(p);
-        count(t);
+        t.setTextColor(BLUE);
         return t;
     }
 
-    static void count(TextView bar) {
+    static void count(LinearLayout row) {
         int n = Archive.count(android.os.Environment.getExternalStorageDirectory());
-        bar.setText("حذف • استيراد • تصدير" + (n > 0 ? "  (" + n + ")" : ""));
+        TextView number = (TextView) row.getChildAt(row.getChildCount() - 1);
+        number.setText(n > 0 ? String.valueOf(n) : "");
+        number.setPadding(dp(row, 6), 0, 0, 0);
     }
 
     /** زر «المكررة» بين زري التحديث: ضغطة تعرض المكرر، وأخرى ترجع الكل. */
     static TextView duplicates(Activity a, LinearLayout bar, Runnable click) {
         TextView t = new TextView(a);
         t.setText("المكررة");
-        t.setTextSize(13);
+        t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 12);
         t.setSingleLine(true);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setGravity(Gravity.CENTER);
         t.setOnClickListener(v -> click.run());
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 0.7f);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 0.65f);
         p.setMargins(dp(t, 4), 0, dp(t, 4), 0);
         bar.addView(t, 1, p);
         mark(t, false);

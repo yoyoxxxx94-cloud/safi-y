@@ -33,7 +33,7 @@ final class Updater {
             spin = new ProgressBar(a);
             addView(spin, new LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
             label = new TextView(a);
-            label.setTextSize(12);
+            label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 11.5f);   // لا يكبر مع خط الجوال فينقطع
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             label.setSingleLine(true);
             label.setTypeface(Typeface.DEFAULT_BOLD);
@@ -105,12 +105,19 @@ final class Updater {
         return row;
     }
 
+    private static LinearLayout.LayoutParams weighted(Btn b, float weight) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, weight);
+        p.setMargins(Ui.dp(b, 3), 0, Ui.dp(b, 3), 0);
+        return p;
+    }
+
     static Btn pageButton(LinearLayout bar) { return (Btn) bar.getChildAt(0); }
 
     static Btn appButton(Activity a, LinearLayout bar) {
         Btn app = new Btn(a);
         paint(app, BLUE, BuildConfig.VERSION_CODE);
         app.setOnClickListener(v -> check(a, app, true));
+        app.setLayoutParams(weighted(app, 1.3f));
         bar.addView(app);
         return app;
     }

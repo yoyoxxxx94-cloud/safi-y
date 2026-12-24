@@ -73,7 +73,6 @@ public class ViewerActivity extends Activity {
         name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         boolean temp = getIntent().getBooleanExtra("temp", false);   // ملف أُخرج من داخل ZIP
-        if (!temp) top.addView(Ui.chip(this, "تطبيق آخر", false, this::external));
         page.addView(top);
         setContentView(page);
 
@@ -144,11 +143,20 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    private boolean offered;
+
+    /** «تطبيق آخر» يظهر فقط حين يتعذر العرض هنا. */
+    private void offerOther() {
+        if (offered) return;
+        offered = true;
+        top.addView(Ui.chip(this, "تطبيق آخر", false, this::external));
+    }
+
     private void unsupported(LinearLayout page, String why, boolean temp) {
         TextView t = Ui.text(this, why, 16);
         t.setGravity(Gravity.CENTER);
         page.addView(t, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (!temp) suggestions(page);
+        if (!temp) { offerOther(); suggestions(page); }
     }
 
     /** تطبيقات على الجوال تفتح الملف، وإلا رابط تنزيل من Google Play. */
@@ -560,7 +568,8 @@ public class ViewerActivity extends Activity {
         player.setMediaController(controls);
         player.setOnPreparedListener(p -> { player.start(); controls.show(0); });
         player.setOnErrorListener((p, what, extra) -> {
-            Toast.makeText(this, "تعذر التشغيل، جرّب «تطبيق آخر»", Toast.LENGTH_LONG).show();
+            if (!getIntent().getBooleanExtra("temp", false)) offerOther();
+            Toast.makeText(this, "تعذر التشغيل", Toast.LENGTH_LONG).show();
             return true;
         });
         player.setVideoPath(file.getPath());

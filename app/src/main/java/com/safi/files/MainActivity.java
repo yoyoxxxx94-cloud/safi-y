@@ -128,7 +128,8 @@ public class MainActivity extends Activity {
     private LinearLayout selectRow;
     private TextView byDay, byWeek;
     private LinearLayout filters, actions, navHolder;
-    private TextView title, status, cancel, archiveBar;
+    private TextView title, status, cancel;
+    private LinearLayout archiveButton;
     private LinearLayout top;
     private Updater.Btn update, refreshButton;
     private TextView dupButton;
@@ -167,7 +168,7 @@ public class MainActivity extends Activity {
         update = Updater.appButton(this, updates);
         dupButton = Ui.duplicates(this, updates, () -> { dups = !dups; selected.clear(); show(); });
         page.addView(updates);
-        archiveBar = Ui.archiveBar(this);
+        archiveButton = Ui.archiveButton(this, updates);
 
         filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.VERTICAL);
@@ -210,7 +211,6 @@ public class MainActivity extends Activity {
         actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
         page.addView(actions);
-        page.addView(archiveBar);   // فوق أيقونات الأسفل مباشرة
         navHolder = new LinearLayout(this);
         page.addView(navHolder);
         setContentView(page);
@@ -260,7 +260,7 @@ public class MainActivity extends Activity {
         super.onResume();
         Updater.check(this, update, false);
         adapter.notifyDataSetChanged();
-        Ui.count(archiveBar);
+        Ui.count(archiveButton);
         List<File> cards = Cards.find(this);
         File now = cards.isEmpty() ? null : cards.get(0);
         if (!Objects.equals(now, card)) {
@@ -330,7 +330,7 @@ public class MainActivity extends Activity {
                 emptyFolders = hollow;
                 all = files; found.clear(); scanned = true; busy = false;
                 selected.clear();
-                Ui.count(archiveBar);
+                Ui.count(archiveButton);
                 show();
                 finishWaiting();
             });
@@ -393,7 +393,7 @@ public class MainActivity extends Activity {
         refreshButton.page(tab.equals("MORE") ? "أخرى" : name(tab), tab.equals("VID") ? R.drawable.nav_vid
                 : tab.equals("IMG") ? R.drawable.nav_img : tab.equals("PDF") ? R.drawable.nav_pdf
                 : tab.equals("AUDIO") ? R.drawable.nav_audio : R.drawable.sync);
-        archiveBar.setVisibility(tab.equals("MORE") ? View.VISIBLE : View.GONE);
+        archiveButton.setVisibility(tab.equals("MORE") ? View.VISIBLE : View.GONE);
         boolean section = tab.equals("VID") || tab.equals("IMG") || tab.equals("AUDIO");
         navHolder.removeAllViews();
         navHolder.addView(Ui.nav(this, section ? tab : "MORE", this::go), new LinearLayout.LayoutParams(-1, -2));
@@ -694,7 +694,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     busy = false;
                     forget(gone);
-                    Ui.count(archiveBar);
+                    Ui.count(archiveButton);
                     selected.clear();
                     picking = false;
                     show();
@@ -937,26 +937,19 @@ public class MainActivity extends Activity {
                     frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
                     CheckBox box = new CheckBox(MainActivity.this);
                     Ui.tick(box);
-                    box.setClickable(false);
                     box.setFocusable(false);
                     box.setBackgroundColor(Color.argb(110, 0, 0, 0));
-                    box.setButtonDrawable(R.drawable.box_tick);   // صح أبيض صريح، بلا صبغ الثيم
+                    box.setButtonDrawable(R.drawable.box_small);   // صح أبيض صريح، بلا صبغ الثيم
                     box.setButtonTintList(null);
                     box.setMinWidth(0);
                     box.setMinimumWidth(0);
                     box.setMinHeight(0);
                     box.setMinimumHeight(0);
-                    frame.addView(box, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
-                    TextView expand = text("⤢", 18);
-                    expand.setTextColor(Color.WHITE);
-                    expand.setBackgroundColor(Color.argb(110, 0, 0, 0));
-                    expand.setGravity(Gravity.CENTER);
-                    expand.setPadding(0, 0, 0, 0);
-                    frame.addView(expand, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
+                    frame.addView(box, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));   // أقصى اليمين
                     ImageView seen = new ImageView(MainActivity.this);
                     seen.setBackground(Ui.box(seen, Color.WHITE, 11, 0));
                     seen.setPadding(dp(3), dp(3), dp(3), dp(3));
-                    FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.START);
+                    FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.END);
                     corner.setMargins(dp(4), dp(4), dp(4), dp(4));
                     frame.addView(seen, corner);
                     TextView light = text("مخففة", 11);
@@ -997,7 +990,7 @@ public class MainActivity extends Activity {
                 String about = (video ? "▶ " : "") + size(item.size) + (n == 1 ? " • " + item.file.getName() : "");
                 name.setText(Ui.red(!doc ? about
                         : item.size == 0 ? Ui.ZERO + "\n" + item.file.getName() : item.file.getName()));
-                TextView badge = (TextView) frame.getChildAt(4);
+                TextView badge = (TextView) frame.getChildAt(3);
                 String path = item.file.getPath();
                 int dot = path.lastIndexOf('.');
                 boolean lighter = item.file.getName().contains(Shrink.MARK);
@@ -1013,24 +1006,16 @@ public class MainActivity extends Activity {
                         : Ui.box(image, Color.rgb(225, 225, 225), 0, 0));
                 image.setPadding(doc ? dp(3) : 0, doc ? dp(3) : 0, doc ? dp(3) : 0, doc ? dp(3) : 0);
                 thumbnail(image, item, Math.min(inner, 720));
-                ImageView seen = (ImageView) frame.getChildAt(3);
+                ImageView seen = (ImageView) frame.getChildAt(2);
                 int count = times(item);
                 seen.setVisibility(count == 0 ? View.GONE : View.VISIBLE);
                 seen.setImageResource(count > 1 ? R.drawable.tick2 : R.drawable.tick1);
-                boolean selecting = !selected.isEmpty();
                 CheckBox box = (CheckBox) frame.getChildAt(1);
-                box.setVisibility(selecting ? View.VISIBLE : View.GONE);
                 box.setChecked(selected.contains(item.file));
-                int corner = dp(n >= 3 ? 28 : 36);   // أصغر في الشبكة الضيقة
-                frame.getChildAt(2).setLayoutParams(new FrameLayout.LayoutParams(corner, corner, Gravity.TOP | Gravity.END));
-                FrameLayout.LayoutParams beside = new FrameLayout.LayoutParams(corner, corner, Gravity.TOP | Gravity.END);
-                beside.setMarginEnd(corner + dp(1));
-                box.setLayoutParams(beside);
-                frame.getChildAt(2).setVisibility(selecting ? View.VISIBLE : View.GONE);
-                frame.getChildAt(2).setOnClickListener(v -> preview(item));
-                cell.setOnClickListener(v -> {
-                    if (selected.isEmpty() && !picking) preview(item); else toggle(item.file);
-                });
+                int corner = dp(n >= 3 ? 24 : 28);   // أصغر في الشبكة الضيقة
+                box.setLayoutParams(new FrameLayout.LayoutParams(corner, corner, Gravity.TOP | Gravity.START));
+                box.setOnClickListener(v -> toggle(item.file));
+                cell.setOnClickListener(v -> preview(item));   // اللمس يفتح، والتحديد من المربع
                 cell.setOnLongClickListener(v -> { toggle(item.file); return true; });
             }
             return line;
@@ -1064,9 +1049,7 @@ public class MainActivity extends Activity {
                 if (on) selected.add(item.file); else selected.remove(item.file);
                 refresh();
             });
-            line.setOnClickListener(v -> {
-                if (selected.isEmpty() && !picking) preview(item); else toggle(item.file);
-            });
+            line.setOnClickListener(v -> preview(item));
             line.setOnLongClickListener(v -> { toggle(item.file); return true; });
 
             String where = item.file.getParent();

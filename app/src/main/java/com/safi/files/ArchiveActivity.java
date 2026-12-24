@@ -305,7 +305,7 @@ public class ArchiveActivity extends Activity {
         });
     }
 
-    /** صف من الشبكة: اللمس يحدد، وزر ⤢ يعرض. */
+    /** صف من الشبكة: اللمس يعرض، والمربع يحدد. */
     private View tiles(File[] files, String kind, int width) {
         if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
         int n = columns(kind), side = width / n;
@@ -322,10 +322,10 @@ public class ArchiveActivity extends Activity {
                     : n == 1 || kind.equals("PDF") ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
             frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
             thumbnail(image, f, Math.min(inner, 720));
-            int corner = Ui.dp(cell, n >= 3 ? 28 : 36);
+            int corner = Ui.dp(cell, n >= 3 ? 24 : 28);
             CheckBox box = new CheckBox(this);
-            box.setButtonDrawable(R.drawable.box_tick);
-            box.setClickable(false);
+            box.setButtonDrawable(R.drawable.box_small);
+            box.setOnClickListener(v -> toggle(f));
             box.setFocusable(false);
             box.setMinWidth(0);
             box.setMinimumWidth(0);
@@ -333,16 +333,7 @@ public class ArchiveActivity extends Activity {
             box.setMinimumHeight(0);
             box.setBackgroundColor(Color.argb(110, 0, 0, 0));
             box.setChecked(selected.contains(f));
-            FrameLayout.LayoutParams beside = new FrameLayout.LayoutParams(corner, corner, Gravity.TOP | Gravity.END);
-            beside.setMarginEnd(corner + gap);
-            frame.addView(box, beside);
-            TextView expand = Ui.text(this, "⤢", 16);
-            expand.setPadding(0, 0, 0, 0);
-            expand.setGravity(Gravity.CENTER);
-            expand.setTextColor(Color.WHITE);
-            expand.setBackgroundColor(Color.argb(110, 0, 0, 0));
-            expand.setOnClickListener(v -> view(f));
-            frame.addView(expand, new FrameLayout.LayoutParams(corner, corner, Gravity.TOP | Gravity.END));
+            frame.addView(box, new FrameLayout.LayoutParams(corner, corner, Gravity.TOP | Gravity.START));   // أقصى اليمين
             boolean tall = n == 1 && !kind.equals("PDF");
             cell.addView(frame, new LinearLayout.LayoutParams(inner, tall
                     ? getResources().getDisplayMetrics().heightPixels * 2 / 5
@@ -356,7 +347,7 @@ public class ArchiveActivity extends Activity {
             name.setGravity(Gravity.CENTER);
             name.setPadding(0, 0, 0, 0);
             cell.addView(name, new LinearLayout.LayoutParams(inner, -2));
-            cell.setOnClickListener(v -> toggle(f));
+            cell.setOnClickListener(v -> view(f));
             line.addView(cell, new LinearLayout.LayoutParams(side, -2));
         }
         return line;
@@ -631,7 +622,7 @@ public class ArchiveActivity extends Activity {
             box.setChecked(selected.contains(f));
             View.OnClickListener toggle = v -> toggle(f);
             box.setOnClickListener(toggle);
-            line.setOnClickListener(toggle);
+            line.setOnClickListener(v -> view(f));
             line.addView(Ui.chip(ArchiveActivity.this, "عرض", false, () -> view(f)));
             return part(line, 1, 8);
         }
