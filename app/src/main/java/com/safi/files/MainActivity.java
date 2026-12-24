@@ -430,10 +430,11 @@ public class MainActivity extends Activity {
                 chips.addView(chip, p);
             }
             // ضغطة: 1 ثم 2 ثم 3 ثم 4، ولكل صفحة اختيارها
-            chips.addView(icon(R.drawable.ic_grid, String.valueOf(columns()), false, () -> {
-                view.edit().putInt("cols_" + tab, columns() % 4 + 1).apply();
-                show();
-            }));
+            if (gridded(tab))
+                chips.addView(icon(R.drawable.ic_grid, String.valueOf(columns()), false, () -> {
+                    view.edit().putInt("cols_" + tab, columns() % 4 + 1).apply();
+                    show();
+                }));
             if (card != null)
                 chips.addView(icon(R.drawable.ic_sd, "ذاكرة", onCard, () -> {
                     if (busy) return;
@@ -491,8 +492,14 @@ public class MainActivity extends Activity {
         refresh();
     }
 
+    /** الشبكة في أيقونات الصور والفيديو والصوتيات وPDF فقط، وكذلك في الأرشيف. */
+    static boolean gridded(String type) {
+        return type.equals("IMG") || type.equals("VID") || type.equals("AUDIO") || type.equals("PDF");
+    }
+
     /** عدد الأعمدة في الصفحة الحالية. */
     private int columns() {
+        if (!gridded(tab)) return 1;
         int first = tab.equals("IMG") ? 4 : tab.equals("PDF") ? view.getInt("columns", 3) : 1;
         return view.getInt("cols_" + tab, first);
     }
@@ -734,7 +741,7 @@ public class MainActivity extends Activity {
     }
 
     /** الصورة نفسها أو الصفحة الأولى من PDF، بعرض تقريبي. يعيد null إن تعذر. */
-    private static Bitmap picture(File f, int width) {
+    static Bitmap picture(File f, int width) {
         try {
             String type = Core.type(f.getName());
             if (type.equals("IMG")) {

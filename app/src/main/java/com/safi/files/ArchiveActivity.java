@@ -2,6 +2,8 @@ package com.safi.files;
 
 import android.Manifest;
 import android.app.Activity;
+import android.graphics.Bitmap;
+import android.util.LruCache;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
@@ -35,7 +37,13 @@ public class ArchiveActivity extends Activity {
     private final Map<String, List<File>> kinds = new LinkedHashMap<>();
     private final Set<String> expanded = new HashSet<>();
     private final Set<File> selected = new HashSet<>();
-    private final List<Object> rows = new ArrayList<>();   // String رمز الصنف، أو File
+    private final List<Object> rows = new ArrayList<>();   // String رمز الصنف، أو File، أو File[] لصف شبكة
+    private int order;                                      // 0 الأحدث، 1 الأقدم، 2 الأصغر، 3 الأكبر
+    private LinearLayout sorts;
+    private final ExecutorService thumbs = Executors.newSingleThreadExecutor();
+    private final LruCache<String, Bitmap> cache = new LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
+    };
     private final BaseAdapter adapter = new Rows();
     private File root;
     private Uri incoming;          // ملف أرشيف ينتظر الاستيراد
@@ -92,6 +100,10 @@ public class ArchiveActivity extends Activity {
         status = Ui.text(this, "", 14);
         info.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(info);
+
+        sorts = new LinearLayout(this);
+        sorts.setGravity(Gravity.CENTER);
+        page.addView(sorts);
 
         ListView list = new ListView(this);
         list.setAdapter(adapter);
@@ -207,10 +219,20 @@ public class ArchiveActivity extends Activity {
         boolean whole = !kinds.isEmpty();
         for (Map.Entry<String, List<File>> k : kinds.entrySet()) {
             rows.add(k.getKey());
-            if (expanded.contains(k.getKey())) rows.addAll(k.getValue());
+            if (expanded.contains(k.getKey())) {
+                List<File> files = new ArrayList<>(k.getValue());
+                files.sort(sorting());
+                String kind = k.getKey();
+                int n = columns(kind);
+                if (MainActivity.gridded(kind) && (n > 1 || !kind.equals("AUDIO")))
+                    for (int at = 0; at < files.size(); at += n)
+                        rows.add(files.subList(at, Math.min(at + n, files.size())).toArray(new File[0]));
+                else rows.addAll(files);
+            }
             total += k.getValue().size();
             whole &= selected.containsAll(k.getValue());
         }
+        showSorts();
         adapter.notifyDataSetChanged();
         everything.setVisibility(kinds.isEmpty() ? View.GONE : View.VISIBLE);
         everything.setChecked(whole);
@@ -223,6 +245,113 @@ public class ArchiveActivity extends Activity {
         actions.addView(button(R.drawable.act_export, "تصدير", Ui.SKY, this::export));
         actions.addView(button(R.drawable.act_restore, "استرجاع", Ui.SKY, this::restore));
         actions.addView(button(R.drawable.act_delete, "حذف نهائي", Ui.ROSE, this::delete));
+    }
+
+    private Comparator<File> sorting() {
+        if (order == 1) return Comparator.comparingLong(File::lastModified);
+        if (order == 2) return Comparator.comparingLong(File::length);
+        if (order == 3) return Comparator.comparingLong(File::length).reversed();
+        return Comparator.comparingLong(File::lastModified).reversed();
+    }
+
+    private void showSorts() {
+        sorts.removeAllViews();
+        if (kinds.isEmpty()) return;
+        String[] names = {"الأحدث", "الأقدم", "الأصغر", "الأكبر"};
+        for (int k = 0; k < names.length; k++) {
+            int which = k;
+            sorts.addView(Ui.chip(this, names[k], order == k, () -> { order = which; refresh(); }));
+        }
+    }
+
+    private int columns(String kind) {
+        int first = kind.equals("IMG") ? 4 : kind.equals("PDF") ? 3 : 1;
+        return getSharedPreferences("view", MODE_PRIVATE).getInt("arch_cols_" + kind, first);
+    }
+
+    private void view(File f) {
+        startActivity(new Intent(this, ViewerActivity.class).putExtra("path", f.getPath()));
+    }
+
+    private void toggle(File f) {
+        if (!selected.remove(f)) selected.add(f);
+        refresh();
+    }
+
+    private void thumbnail(ImageView image, File f, int width) {
+        String key = f.getPath() + ":" + f.lastModified() + ":" + width;
+        image.setTag(key);
+        Bitmap have = cache.get(key);
+        if (have != null) { image.setImageBitmap(have); return; }
+        image.setImageDrawable(null);
+        if (Core.type(f.getName()).equals("AUDIO")) {
+            image.setImageResource(R.drawable.nav_audio);
+            return;
+        }
+        thumbs.execute(() -> {
+            if (!key.equals(image.getTag())) return;
+            Bitmap b = MainActivity.picture(f, width);
+            if (b == null) return;
+            cache.put(key, b);
+            runOnUiThread(() -> { if (key.equals(image.getTag())) image.setImageBitmap(b); });
+        });
+    }
+
+    /** صف من الشبكة: اللمس يحدد، وزر ⤢ يعرض. */
+    private View tiles(File[] files, String kind, int width) {
+        if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
+        int n = columns(kind), side = width / n;
+        LinearLayout line = new LinearLayout(this);
+        for (File f : files) {
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            int gap = Ui.dp(cell, 2), inner = side - 2 * gap;
+            cell.setPadding(gap, gap, gap, gap);
+            FrameLayout frame = new FrameLayout(this);
+            ImageView image = new ImageView(this);
+            image.setBackgroundColor(0xFFE1E1E1);
+            image.setScaleType(kind.equals("AUDIO") ? ImageView.ScaleType.CENTER_INSIDE
+                    : n == 1 || kind.equals("PDF") ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+            frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
+            thumbnail(image, f, Math.min(inner, 720));
+            int corner = Ui.dp(cell, n >= 3 ? 28 : 36);
+            CheckBox box = new CheckBox(this);
+            box.setButtonDrawable(R.drawable.box_tick);
+            box.setClickable(false);
+            box.setFocusable(false);
+            box.setMinWidth(0);
+            box.setMinimumWidth(0);
+            box.setMinHeight(0);
+            box.setMinimumHeight(0);
+            box.setBackgroundColor(Color.argb(110, 0, 0, 0));
+            box.setChecked(selected.contains(f));
+            FrameLayout.LayoutParams beside = new FrameLayout.LayoutParams(corner, corner, Gravity.TOP | Gravity.END);
+            beside.setMarginEnd(corner + gap);
+            frame.addView(box, beside);
+            TextView expand = Ui.text(this, "⤢", 16);
+            expand.setPadding(0, 0, 0, 0);
+            expand.setGravity(Gravity.CENTER);
+            expand.setTextColor(Color.WHITE);
+            expand.setBackgroundColor(Color.argb(110, 0, 0, 0));
+            expand.setOnClickListener(v -> view(f));
+            frame.addView(expand, new FrameLayout.LayoutParams(corner, corner, Gravity.TOP | Gravity.END));
+            boolean tall = n == 1 && !kind.equals("PDF");
+            cell.addView(frame, new LinearLayout.LayoutParams(inner, tall
+                    ? getResources().getDisplayMetrics().heightPixels * 2 / 5
+                    : kind.equals("PDF") ? inner * 4 / 3 : inner));
+            String size = Formatter.formatShortFileSize(this, f.length());
+            TextView name = Ui.text(this, "", 12);
+            name.setText(Ui.red(f.length() == 0 ? Ui.ZERO : n == 1 ? size + " • " + f.getName()
+                    : kind.equals("AUDIO") || kind.equals("PDF") ? f.getName() : size));
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            name.setGravity(Gravity.CENTER);
+            name.setPadding(0, 0, 0, 0);
+            cell.addView(name, new LinearLayout.LayoutParams(inner, -2));
+            cell.setOnClickListener(v -> toggle(f));
+            line.addView(cell, new LinearLayout.LayoutParams(side, -2));
+        }
+        return line;
     }
 
     private TextView button(int picture, String label, int[] colors, Runnable click) {
@@ -440,6 +569,10 @@ public class ArchiveActivity extends Activity {
 
         @Override public View getView(int p, View old, ViewGroup parent) {
             Object row = rows.get(p);
+            if (row instanceof File[]) {
+                File[] files = (File[]) row;
+                return tiles(files, files[0].getParentFile().getName(), parent.getWidth());
+            }
             LinearLayout line = new LinearLayout(ArchiveActivity.this);
             line.setGravity(Gravity.CENTER_VERTICAL);
             int pad = Ui.dp(line, 8);
@@ -457,6 +590,12 @@ public class ArchiveActivity extends Activity {
                         + label + " (" + files.size() + ") • " + size(files), 17);
                 t.setTypeface(Typeface.DEFAULT_BOLD);
                 line.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+                if (MainActivity.gridded(kind) && expanded.contains(kind))   // ضغطة: 1 ثم 2 ثم 3 ثم 4
+                    line.addView(Ui.chip(ArchiveActivity.this, "▦ " + columns(kind), false, () -> {
+                        getSharedPreferences("view", MODE_PRIVATE).edit()
+                                .putInt("arch_cols_" + kind, columns(kind) % 4 + 1).apply();
+                        refresh();
+                    }));
                 Ui.card(line);
                 box.setChecked(selected.containsAll(files));
                 box.setOnClickListener(v -> {
