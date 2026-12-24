@@ -112,6 +112,7 @@ public class MainActivity extends Activity {
     private static final Map<String, Integer> opened = new HashMap<>();
     private static final Map<String, Long> openedAt = new HashMap<>();
     private List<Core.Item> all = new ArrayList<>();
+    private final Set<String> originals = new HashSet<>();   // صور لها نسخة مخففة بجوارها
     private final Map<String, List<List<Core.Item>>> found = new HashMap<>();   // المكرر لكل نوع
     /** صف في القائمة: Core.Item، أو Header، أو Core.Item[] لصف من الشبكة، أو String[] لقسم. */
     private final List<Object> rows = new ArrayList<>();
@@ -373,6 +374,12 @@ public class MainActivity extends Activity {
 
     /** يعيد بناء العنوان والمرشحات والقائمة. */
     private void show() {
+        originals.clear();
+        for (Core.Item i : all) {
+            String path = i.file.getPath();
+            int at = path.indexOf(Shrink.MARK, path.lastIndexOf('/') + 1);
+            if (at > 0) originals.add(path.substring(0, at));
+        }
         title.setText(name(tab));
         // لا عنوان: زر التحديث يحمل اسم الصفحة وأيقونتها
         top.setVisibility(View.GONE);
@@ -977,8 +984,14 @@ public class MainActivity extends Activity {
                 String about = (video ? "▶ " : "") + size(item.size) + (n == 1 ? " • " + item.file.getName() : "");
                 name.setText(Ui.red(!doc ? about
                         : item.size == 0 ? Ui.ZERO + "\n" + item.file.getName() : item.file.getName()));
-                frame.getChildAt(4).setVisibility(
-                        !doc && !video && item.file.getName().contains(Shrink.MARK) ? View.VISIBLE : View.GONE);
+                TextView badge = (TextView) frame.getChildAt(4);
+                String path = item.file.getPath();
+                int dot = path.lastIndexOf('.');
+                boolean lighter = item.file.getName().contains(Shrink.MARK);
+                boolean source = !lighter && dot > 0 && originals.contains(path.substring(0, dot));
+                badge.setText(lighter ? "مخففة" : "الأصل");
+                badge.setBackground(Ui.box(badge, lighter ? Ui.ORANGE : Ui.GREEN, 5, 0));
+                badge.setVisibility(!doc && !video && (lighter || source) ? View.VISIBLE : View.GONE);
                 String form = Core.type(item.file.getName());
                 image.setScaleType(!(form.equals("IMG") || form.equals("VID") || form.equals("PDF"))
                         ? ImageView.ScaleType.CENTER_INSIDE   // أيقونة عامة لا تُمط
