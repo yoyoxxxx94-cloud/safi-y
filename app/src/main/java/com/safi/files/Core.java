@@ -227,6 +227,50 @@ final class Core {
                 .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ة', 'ه').replace('ى', 'ي').trim();
     }
 
+    /** جدول Excel من عمودين، والأرقام فيه نصوص حتى لا يضيع صفرها. كل صف: الاسم ثم الرقم. */
+    static void xlsx(OutputStream to, List<String[]> rows) throws IOException {
+        StringBuilder sheet = new StringBuilder("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
+                + "<sheetViews><sheetView workbookViewId=\"0\" rightToLeft=\"1\"/></sheetViews>"
+                + "<cols><col min=\"1\" max=\"1\" width=\"40\" customWidth=\"1\"/>"
+                + "<col min=\"2\" max=\"2\" width=\"22\" customWidth=\"1\"/></cols><sheetData>");
+        List<String[]> all = new ArrayList<>();
+        all.add(new String[]{"الاسم", "الرقم"});
+        all.addAll(rows);
+        for (String[] row : all) {
+            sheet.append("<row>");
+            for (String cell : row)
+                sheet.append("<c t=\"inlineStr\"><is><t>").append(xml(cell)).append("</t></is></c>");
+            sheet.append("</row>");
+        }
+        sheet.append("</sheetData></worksheet>");
+        String office = "application/vnd.openxmlformats-officedocument.spreadsheetml.";
+        String rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        String pack = "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">";
+        String[][] parts = {
+                {"[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">"
+                        + "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>"
+                        + "<Default Extension=\"xml\" ContentType=\"application/xml\"/>"
+                        + "<Override PartName=\"/xl/workbook.xml\" ContentType=\"" + office + "sheet.main+xml\"/>"
+                        + "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"" + office + "worksheet+xml\"/></Types>"},
+                {"_rels/.rels", pack + "<Relationship Id=\"rId1\" Type=\"" + rel + "/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>"},
+                {"xl/workbook.xml", "<workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" xmlns:r=\"" + rel + "\">"
+                        + "<sheets><sheet name=\"الأرقام\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"},
+                {"xl/_rels/workbook.xml.rels", pack + "<Relationship Id=\"rId1\" Type=\"" + rel + "/worksheet\" Target=\"worksheets/sheet1.xml\"/></Relationships>"},
+                {"xl/worksheets/sheet1.xml", sheet.toString()}};
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(to)) {
+            for (String[] part : parts) {
+                zip.putNextEntry(new ZipEntry(part[0]));
+                zip.write(part[1].getBytes("UTF-8"));
+                zip.closeEntry();
+            }
+        }
+    }
+
+    private static String xml(String s) {
+        return s.replaceAll("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]", "")
+                .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
     /** هل يبدأ الاسم نفسه بالمكتوب؟ */
     static boolean begins(String query, String name) { return plain(name).startsWith(plain(query)); }
 

@@ -229,7 +229,6 @@ public class ContactsActivity extends Activity {
         chips.addView(Ui.chip(this, "الأحدث", !oldest, () -> { oldest = false; show(); }));
         chips.addView(Ui.chip(this, "الأقدم", oldest, () -> { oldest = true; show(); }));
         if (!saved) {
-            chips.addView(Ui.chip(this, "تصدير الكل", false, this::exportAll));
             chips.addView(Ui.chip(this, "استيراد", false, () -> startActivityForResult(
                     new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/*"), 3)));
         }
@@ -283,7 +282,7 @@ public class ContactsActivity extends Activity {
         if (selected.isEmpty() || busy) return;
         if (saved) {
             actions.addView(Ui.action(this, R.drawable.act_import, "استرجاع", Ui.SKY, this::bringBack));
-            actions.addView(Ui.action(this, R.drawable.act_export, "تصدير", Ui.SKY, this::exportSaved));
+            actions.addView(Ui.action(this, R.drawable.act_export, "تصدير", Ui.SKY, this::exportPicked));
             actions.addView(Ui.action(this, R.drawable.act_delete, "حذف " + selected.size(), Ui.ROSE, this::forget));
         } else {
             actions.addView(Ui.action(this, R.drawable.act_save, "حفظ " + selected.size(), Ui.SKY, this::keep));
@@ -346,19 +345,6 @@ public class ContactsActivity extends Activity {
         show();
         toast("رجع إلى الجوال " + r.added + (r.same > 0 ? " • موجود من قبل " + r.same : "")
                 + (r.failed > 0 ? " • تعذر " + r.failed : ""));
-    }
-
-    private void exportSaved() {
-        File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-        dir.mkdirs();
-        File to = Core.free(new File(dir, "saved-contacts.vcf"));
-        try (Writer out = new OutputStreamWriter(new FileOutputStream(to), "UTF-8")) {
-            for (File f : picked())
-                try (InputStream in = new FileInputStream(f)) { out.write(Core.cleanCards(text(in))); }
-        } catch (IOException e) { toast("تعذر التصدير"); return; }
-        selected.clear();
-        show();
-        toast("صُدّر إلى التنزيلات/" + to.getName());
     }
 
     private static String text(InputStream in) throws IOException {
@@ -565,43 +551,88 @@ public class ContactsActivity extends Activity {
         return there.equals(here);
     }
 
-    private void exportAll() {
-        if (!permitted() || busy) return;
-        List<String> keys = new ArrayList<>();
-        try (Cursor c = getContentResolver().query(Contacts.CONTENT_URI,
-                new String[]{Contacts.LOOKUP_KEY}, null, null, null)) {
-            while (c != null && c.moveToNext()) keys.add(c.getString(0));
-        }
-        export(keys);
-    }
-
+    /** يختار الصيغة، ثم يحفظ الملف في التنزيلات ويفتح قائمة المشاركة. */
     private void exportPicked() {
-        List<String> keys = new ArrayList<>();
-        for (Entry e : chosen()) keys.add(e.lookup);
-        export(keys);
+        List<Entry> these = chosen();
+        if (these.isEmpty() || busy) return;
+        String[] formats = {"جهات اتصال VCF (للاسترجاع)", "جدول Excel", "نص"};
+        new AlertDialog.Builder(this).setTitle("اختر صيغة التصدير")
+                .setItems(formats, (d, which) -> export(these, which))
+                .setNegativeButton("إلغاء", null).show();
     }
 
-    /** ملف vcf في التنزيلات بأرقام صافية. */
-    private void export(List<String> keys) {
+    private void export(List<Entry> these, int format) {
         File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         dir.mkdirs();
-        File to = Core.free(new File(dir, "contacts.vcf"));
+        String ext = new String[]{".vcf", ".xlsx", ".txt"}[format];
+        File to = Core.free(new File(dir, (saved ? "saved-contacts" : "contacts") + ext));
+        int[] failed = {0};
         inBackground("جارٍ التصدير…", () -> {
-            int done = 0, failed = 0;
-            try (Writer out = new OutputStreamWriter(new FileOutputStream(to), "UTF-8")) {
-                for (String key : keys) {
-                    Uri vcard = Uri.withAppendedPath(Contacts.CONTENT_VCARD_URI, key);
-                    try (AssetFileDescriptor fd = getContentResolver().openAssetFileDescriptor(vcard, "r");
-                         InputStream in = fd.createInputStream()) {
-                        out.write(Core.cleanCards(text(in)));
-                        done++;
-                    } catch (Exception one) { failed++; }
+            try (OutputStream out = new BufferedOutputStream(new FileOutputStream(to))) {
+                if (format == 0) writeCards(these, out, failed);
+                else {
+                    List<String[]> table = new ArrayList<>();
+                    StringBuilder lines = new StringBuilder();
+                    for (Entry e : these) {
+                        List<String> numbers = Core.uniqueNumbers(e.numbers);
+                        for (String n : numbers) table.add(new String[]{e.name, n});
+                        lines.append(e.name).append('\n');
+                        for (String n : numbers) lines.append(n).append('\n');
+                        lines.append('\n');
+                    }
+                    if (format == 1) Core.xlsx(out, table);
+                    else out.write(lines.toString().getBytes("UTF-8"));
                 }
             } catch (IOException e) {
+                to.delete();
                 return "تعذر التصدير، امنح إذن الملفات من صفحة الصور";
             }
-            return "صُدّر " + done + " إلى التنزيلات/" + to.getName() + (failed > 0 ? " وتعذر " + failed : "");
+            runOnUiThread(() -> { if (!isDestroyed()) deliver(to); });
+            return "صُدّر " + (these.size() - failed[0]) + " إلى التنزيلات/" + to.getName()
+                    + (failed[0] > 0 ? " وتعذر " + failed[0] : "");
         }, false);
+    }
+
+    /** البطاقات على دفعات لتكون أسرع، ومعها العدّاد. */
+    private void writeCards(List<Entry> these, OutputStream out, int[] failed) throws IOException {
+        for (int from = 0; from < these.size(); from += 50) {
+            List<Entry> part = these.subList(from, Math.min(from + 50, these.size()));
+            String progress = "جارٍ التصدير " + from + " من " + these.size();
+            runOnUiThread(() -> status.setText(progress));
+            if (!saved) {
+                List<String> keys = new ArrayList<>();
+                for (Entry e : part) keys.add(e.lookup);
+                String all = vcard(Uri.withAppendedPath(Contacts.CONTENT_MULTI_VCARD_URI,
+                        Uri.encode(String.join(":", keys))));
+                if (all != null && all.split("BEGIN:VCARD", -1).length - 1 == part.size()) {
+                    out.write(Core.cleanCards(all).getBytes("UTF-8"));
+                    continue;
+                }
+            }
+            for (Entry e : part) {   // واحدة واحدة إن لم تنجح الدفعة
+                String one = null;
+                if (!saved) one = vcard(Uri.withAppendedPath(Contacts.CONTENT_VCARD_URI, e.lookup));
+                else try (InputStream in = new FileInputStream(e.file)) { one = text(in); }
+                catch (IOException unreadable) { }
+                if (one == null) failed[0]++;
+                else out.write(Core.cleanCards(one).getBytes("UTF-8"));
+            }
+        }
+    }
+
+    private String vcard(Uri uri) {
+        try (AssetFileDescriptor fd = getContentResolver().openAssetFileDescriptor(uri, "r");
+             InputStream in = fd.createInputStream()) {
+            return text(in);
+        } catch (Exception failed) { return null; }
+    }
+
+    private void deliver(File file) {
+        Uri uri = OpenProvider.uriFor(file);
+        Intent send = new Intent(Intent.ACTION_SEND).setType(OpenProvider.mime(file.getName()))
+                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(android.content.ClipData.newRawUri("", uri));
+        try { startActivity(Intent.createChooser(send, "مشاركة")); } catch (Exception e) { toast("تعذرت المشاركة"); }
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
