@@ -10,7 +10,8 @@ import java.util.regex.Pattern;
 final class Leftovers {
     static final class Found {
         final List<File> empty = new ArrayList<>(), apks = new ArrayList<>(),
-                temp = new ArrayList<>(), orphans = new ArrayList<>();
+                temp = new ArrayList<>(), orphans = new ArrayList<>(), zero = new ArrayList<>();
+        int count() { return empty.size() + apks.size() + temp.size() + orphans.size() + zero.size(); }
     }
 
     private static final Pattern PACKAGE =
@@ -50,7 +51,8 @@ final class Leftovers {
             }
             String n = f.getName().toLowerCase(Locale.ROOT);
             if (n.startsWith(".")) continue;
-            if (Core.type(n).equals("APK")) out.apks.add(f);
+            if (f.length() == 0) out.zero.add(f);
+            else if (Core.type(n).equals("APK")) out.apks.add(f);
             else if (n.endsWith(".log") || n.endsWith(".tmp") || n.endsWith(".temp")) out.temp.add(f);
         }
     }

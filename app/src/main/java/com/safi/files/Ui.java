@@ -70,12 +70,12 @@ final class Ui {
         t.setSingleLine(true);
         t.setGravity(Gravity.CENTER);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setTextColor(Color.BLACK);
-        t.setBackground(box(t, Color.rgb(214, 214, 214), 0, Color.rgb(90, 90, 90)));
+        t.setTextColor(Color.WHITE);
+        t.setBackground(box(t, GREEN, 8, 0));
         t.setPadding(dp(t, 12), dp(t, 12), dp(t, 12), dp(t, 12));
         t.setOnClickListener(v -> a.startActivity(new android.content.Intent(a, ArchiveActivity.class)));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.setMargins(dp(t, 12), dp(t, 2), dp(t, 12), dp(t, 8));
+        p.setMargins(dp(t, 12), dp(t, 4), dp(t, 12), dp(t, 2));
         t.setLayoutParams(p);
         count(t);
         return t;
@@ -83,7 +83,7 @@ final class Ui {
 
     static void count(TextView bar) {
         int n = Archive.count(android.os.Environment.getExternalStorageDirectory());
-        bar.setText("أرشيف • حذف • استيراد • تصدير" + (n > 0 ? "  (" + n + ")" : ""));
+        bar.setText("حذف • استيراد • تصدير" + (n > 0 ? "  (" + n + ")" : ""));
     }
 
     /** مفتاح من خيارين: الكل | المكررة. */

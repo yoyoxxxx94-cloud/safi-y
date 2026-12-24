@@ -74,7 +74,7 @@ final class Updater {
         }
 
         void idle() {
-            show("تحديث " + name, GREY, false);
+            show("تحديث " + name, Ui.ORANGE, false);
             icon(picture);
         }
 
@@ -92,7 +92,7 @@ final class Updater {
         Btn page = new Btn(a);
         page.page(name, picture);
         page.setOnClickListener(v -> {
-            page.show("جارٍ التحديث…", GREY, true);
+            page.show("جارٍ التحديث…", Ui.ORANGE, true);
             long began = System.currentTimeMillis();
             reload.accept(() -> page.postDelayed(() -> {
                 page.show("✓ تم التحديث", Ui.GREEN, false);

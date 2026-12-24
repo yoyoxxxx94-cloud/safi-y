@@ -70,6 +70,7 @@ public class MainActivity extends Activity {
     }
 
     private final Map<String, Integer> counts = new HashMap<>();
+    private int leftovers;                         // عدد المخلفات لصفحة المزيد
     private final Map<String, String> inside = new HashMap<>();   // ملخص محتوى كل ZIP
 
     private static boolean isZip(File f) { return f.getName().toLowerCase(Locale.ROOT).endsWith(".zip"); }
@@ -179,7 +180,6 @@ public class MainActivity extends Activity {
         update = Updater.appButton(this, updates);
         page.addView(updates);
         archiveBar = Ui.archiveBar(this);
-        page.addView(archiveBar);
 
         filters = new LinearLayout(this);
         filters.setOrientation(LinearLayout.VERTICAL);
@@ -221,6 +221,7 @@ public class MainActivity extends Activity {
         actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
         page.addView(actions);
+        page.addView(archiveBar);   // فوق أيقونات الأسفل مباشرة
         navHolder = new LinearLayout(this);
         page.addView(navHolder);
         setContentView(page);
@@ -329,8 +330,13 @@ public class MainActivity extends Activity {
         work.execute(() -> {
             Archive.adopt(root, bin.getAll());   // ما في السلة القديمة يصير في الأرشيف
             List<Core.Item> files = Core.scan(source);
+            int left = Leftovers.find(root, name -> {
+                try { getPackageManager().getPackageInfo(name, 0); return true; }
+                catch (PackageManager.NameNotFoundException no) { return false; }
+            }).count();
             runOnUiThread(() -> {
                 if (fromCard != onCard) { busy = false; scan(); return; }
+                leftovers = left;
                 all = files; found.clear(); scanned = true; busy = false;
                 selected.clear();
                 Ui.count(archiveBar);
@@ -383,7 +389,7 @@ public class MainActivity extends Activity {
         update.setVisibility(tab.equals("VID") ? View.VISIBLE : View.GONE);
         refreshButton.page(tab.equals("MORE") ? "أخرى" : name(tab), tab.equals("VID") ? R.drawable.nav_vid
                 : tab.equals("IMG") ? R.drawable.nav_img : tab.equals("PDF") ? R.drawable.nav_pdf
-                : R.drawable.nav_more);
+                : R.drawable.sync);
         archiveBar.setVisibility(tab.equals("MORE") ? View.VISIBLE : View.GONE);
         boolean section = tab.equals("VID") || tab.equals("IMG") || tab.equals("PDF");
         navHolder.removeAllViews();
@@ -446,6 +452,7 @@ public class MainActivity extends Activity {
             for (Core.Item i : all) counts.merge(Core.type(i.file.getName()), 1, Integer::sum);
             for (String[] m : MORE)
                 if (m[0].equals("LEFT") || counts.containsKey(m[0])) rows.add(m);
+            if (leftovers > 0) counts.put("LEFT", leftovers);
         } else if (dups) {
             List<List<Core.Item>> groups = found.get(tab);
             if (groups == null) {
@@ -843,11 +850,29 @@ public class MainActivity extends Activity {
             return section((String[]) row, (TextView) old);
         }
 
+        /** رقم القسم في دائرة رمادية. */
+        private android.graphics.drawable.Drawable badge(String n) {
+            int side = dp(28);
+            Bitmap b = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas = new android.graphics.Canvas(b);
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            p.setColor(Color.rgb(236, 237, 239));
+            canvas.drawCircle(side / 2f, side / 2f, side / 2f, p);
+            p.setColor(Color.BLACK);
+            p.setTypeface(Typeface.DEFAULT_BOLD);
+            p.setTextSize(dp(13));
+            p.setTextAlign(android.graphics.Paint.Align.CENTER);
+            canvas.drawText(n, side / 2f, side / 2f - (p.ascent() + p.descent()) / 2, p);
+            return new android.graphics.drawable.BitmapDrawable(getResources(), b);
+        }
+
         private View section(String[] m, TextView t) {
             if (t == null) t = text("", 18);
             t.setPadding(dp(20), dp(12), dp(20), dp(12));
             String head = m[1] + (counts.containsKey(m[0]) ? "  (" + counts.get(m[0]) + ")" : "");
             SpannableString both = new SpannableString(head + "\n" + m[2]);
+            t.setCompoundDrawablesRelativeWithIntrinsicBounds(badge(String.valueOf(rows.indexOf(m) + 1)), null, null, null);
+            t.setCompoundDrawablePadding(dp(12));
             both.setSpan(new RelativeSizeSpan(0.72f), head.length(), both.length(), 0);
             both.setSpan(new ForegroundColorSpan(Color.GRAY), head.length(), both.length(), 0);
             t.setText(both);
