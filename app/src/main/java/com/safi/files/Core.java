@@ -182,14 +182,43 @@ final class Core {
         return d.length() > 9 ? d.substring(d.length() - 9) : d.toString();
     }
 
-    /** كل رقم مرة واحدة مهما اختلفت كتابته. */
+    /** الرقم صافيًا: بلا شرطات ولا مسافات، والسعودي يبدأ بالصفر. غيره يبقى بمفتاح دولته. */
+    static String clean(String number) {
+        StringBuilder d = new StringBuilder();
+        for (char c : number.toCharArray()) {
+            if (Character.isDigit(c)) d.append(Character.digit(c, 10));
+            else if (c == '*' || c == '#' || c == ',' || c == ';' || c == '+' && d.length() == 0) d.append(c);
+        }
+        String n = d.toString();
+        if (n.matches("(\\+|00)?966(5\\d{8}|1[1-7]\\d{7})")) return "0" + n.substring(n.indexOf("966") + 3);
+        return n.isEmpty() ? number.trim() : n;
+    }
+
+    /** كل رقم مرة واحدة مهما اختلفت كتابته، وصافيًا. */
     static List<String> uniqueNumbers(Collection<String> numbers) {
         Map<String, String> one = new LinkedHashMap<>();
         for (String n : numbers) {
-            String key = phoneKey(n);
-            one.putIfAbsent(key.isEmpty() ? n.trim() : key, n.trim());
+            String tidy = clean(n), key = phoneKey(tidy);
+            one.putIfAbsent(key.isEmpty() ? tidy : key, tidy);
         }
         return new ArrayList<>(one.values());
+    }
+
+    /** بطاقات vcf بأرقام صافية، ولا يتكرر الرقم في البطاقة الواحدة. */
+    static String cleanCards(String vcf) {
+        StringBuilder out = new StringBuilder();
+        Set<String> seen = new HashSet<>();
+        for (String line : vcf.split("\r?\n")) {
+            if (line.startsWith("BEGIN:VCARD")) seen.clear();
+            int colon = line.indexOf(':');
+            if (colon > 0 && line.substring(0, colon).matches("(?i)([\\w-]+\\.)?TEL(;.*)?")) {
+                String tidy = clean(line.substring(colon + 1));
+                if (!seen.add(tidy)) continue;
+                line = line.substring(0, colon + 1) + tidy;
+            }
+            out.append(line).append("\r\n");
+        }
+        return out.toString();
     }
 
     /** للبحث: بلا تشكيل، والهمزات ألف، والتاء المربوطة هاء. */
@@ -198,10 +227,19 @@ final class Core {
                 .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ة', 'ه').replace('ى', 'ي').trim();
     }
 
-    /** يطابق الاسم، أو جزءًا من رقم إن كان المكتوب أرقامًا. */
+    /** هل يبدأ الاسم نفسه بالمكتوب؟ */
+    static boolean begins(String query, String name) { return plain(name).startsWith(plain(query)); }
+
+    /** يبدأ الاسم أو إحدى كلماته بالمكتوب، أو يحوي الرقم المكتوب. */
     static boolean found(String query, String name, Collection<String> numbers) {
         String q = plain(query);
-        if (q.isEmpty() || plain(name).contains(q)) return true;
+        String all = plain(name);
+        if (q.isEmpty() || all.startsWith(q)) return true;
+        for (int i = 1; i < all.length(); i++) {
+            if (Character.isLetterOrDigit(all.charAt(i - 1)) || !all.startsWith(q, i)) continue;
+            // «ا» وحدها لا تجلب كل كلمة فيها «ال» التعريف
+            if (q.length() > 2 || !all.startsWith("ال", i)) return true;
+        }
         if (!q.matches("[\\p{Nd} +()-]+")) return false;
         String digits = digits(q).replaceFirst("^0+", "");
         if (digits.isEmpty()) return false;

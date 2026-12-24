@@ -40,6 +40,7 @@ public class ContactsActivity extends Activity {
     private boolean dups, oldest;
     private File archive, kept;
     private boolean saved;   // صفحة «أرقامي المحفوظة»
+    private boolean busy;
     private ListView list;
     private String query = "";
     private final BaseAdapter adapter = new Rows();
@@ -224,6 +225,7 @@ public class ContactsActivity extends Activity {
         Ui.mark(dupButton, dups);
         LinearLayout chips = new LinearLayout(this);
         chips.setPadding(Ui.dp(chips, 8), 0, Ui.dp(chips, 8), 0);
+        chips.addView(Ui.chip(this, "تحديد الكل", false, this::selectAll));
         chips.addView(Ui.chip(this, "الأحدث", !oldest, () -> { oldest = false; show(); }));
         chips.addView(Ui.chip(this, "الأقدم", oldest, () -> { oldest = true; show(); }));
         if (!saved) {
@@ -257,22 +259,35 @@ public class ContactsActivity extends Activity {
             List<Long> ids = new ArrayList<>(people.keySet());
             ids.sort(by);
             for (long id : ids) if (matches(people.get(id))) rows.add(people.get(id));
+            if (!query.trim().isEmpty())   // ما يبدأ به الاسم من أوله في الأعلى
+                rows.sort((a, b) -> Boolean.compare(!Core.begins(query, ((Entry) a).name),
+                        !Core.begins(query, ((Entry) b).name)));
             status.setText(!saved && !permitted() ? "لم يُمنح إذن جهات الاتصال"
                     : query.trim().isEmpty() ? rows.size() + " جهة" : rows.size() + " من " + ids.size());
         }
         refresh();
     }
 
+    /** يحدد الظاهر أمامك (ونتائج البحث فقط إن بحثت)، وضغطة ثانية تلغي. */
+    private void selectAll() {
+        Set<Long> shown = new LinkedHashSet<>();
+        for (Object row : rows) if (row instanceof Entry) shown.add(((Entry) row).id);
+        if (selected.containsAll(shown)) selected.clear();
+        else selected.addAll(shown);
+        refresh();
+    }
+
     private void refresh() {
         adapter.notifyDataSetChanged();
         actions.removeAllViews();
-        if (selected.isEmpty()) return;
+        if (selected.isEmpty() || busy) return;
         if (saved) {
             actions.addView(Ui.action(this, R.drawable.act_import, "استرجاع", Ui.SKY, this::bringBack));
             actions.addView(Ui.action(this, R.drawable.act_export, "تصدير", Ui.SKY, this::exportSaved));
             actions.addView(Ui.action(this, R.drawable.act_delete, "حذف " + selected.size(), Ui.ROSE, this::forget));
         } else {
             actions.addView(Ui.action(this, R.drawable.act_save, "حفظ " + selected.size(), Ui.SKY, this::keep));
+            actions.addView(Ui.action(this, R.drawable.act_export, "تصدير", Ui.SKY, this::exportPicked));
             actions.addView(Ui.action(this, R.drawable.act_delete, "حذف " + selected.size(), Ui.ROSE, this::ask));
         }
     }
@@ -285,11 +300,35 @@ public class ContactsActivity extends Activity {
             toast("امنح إذن الملفات من صفحة الصور أولًا");
             return;
         }
-        int done = 0, total = selected.size();
-        for (long id : selected) if (save(people.get(id), kept, true)) done++;
-        selected.clear();
-        show();
-        toast("حُفظ في «أرقامي المحفوظة» " + done + " من " + total);
+        List<Entry> these = chosen();
+        inBackground("جارٍ الحفظ…", () -> {
+            int done = 0;
+            for (Entry e : these) if (save(e, kept, true)) done++;
+            return "حُفظ في «أرقامي المحفوظة» " + done + " من " + these.size();
+        }, false);
+    }
+
+    private List<Entry> chosen() {
+        List<Entry> out = new ArrayList<>();
+        for (long id : selected) if (people.containsKey(id)) out.add(people.get(id));
+        return out;
+    }
+
+    /** العمل الطويل لا يجمد الشاشة، ولا تبدأ غيره حتى ينتهي. */
+    private void inBackground(String doing, java.util.function.Supplier<String> job, boolean removes) {
+        busy = true;
+        refresh();
+        status.setText(doing);
+        new Thread(() -> {
+            String done = job.get();
+            runOnUiThread(() -> {
+                busy = false;
+                if (isDestroyed()) return;
+                if (removes) reload();
+                else { selected.clear(); show(); }
+                toast(done);
+            });
+        }).start();
     }
 
     private List<File> picked() {
@@ -313,16 +352,20 @@ public class ContactsActivity extends Activity {
         File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         dir.mkdirs();
         File to = Core.free(new File(dir, "saved-contacts.vcf"));
-        try (FileOutputStream out = new FileOutputStream(to)) {
-            byte[] buf = new byte[8192];
+        try (Writer out = new OutputStreamWriter(new FileOutputStream(to), "UTF-8")) {
             for (File f : picked())
-                try (InputStream in = new FileInputStream(f)) {
-                    for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                }
+                try (InputStream in = new FileInputStream(f)) { out.write(Core.cleanCards(text(in))); }
         } catch (IOException e) { toast("تعذر التصدير"); return; }
         selected.clear();
         show();
         toast("صُدّر إلى التنزيلات/" + to.getName());
+    }
+
+    private static String text(InputStream in) throws IOException {
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        for (int n; (n = in.read(buf)) > 0; ) all.write(buf, 0, n);
+        return all.toString("UTF-8");
     }
 
     private void forget() {
@@ -474,16 +517,17 @@ public class ContactsActivity extends Activity {
             toast("امنح إذن الملفات من صفحة الصور أولًا");
             return;
         }
-        int done = 0, total = selected.size();
-        for (long id : selected) {
-            Entry e = people.get(id);
-            if (!save(e)) continue;   // لا نحذف ما لم تُحفظ نسخته
-            Uri contact = Uri.withAppendedPath(Contacts.CONTENT_LOOKUP_URI, e.lookup);
-            if (getContentResolver().delete(contact, null, null) > 0) done++;
-        }
-        if (done > 0) Sounds.deleted(this);
-        toast("نُقل إلى الأرشيف " + done + " من " + total);
-        reload();
+        List<Entry> these = chosen();
+        inBackground("جارٍ الحذف…", () -> {
+            int done = 0;
+            for (Entry e : these) {
+                if (!save(e)) continue;   // لا نحذف ما لم تُحفظ نسخته
+                Uri contact = Uri.withAppendedPath(Contacts.CONTENT_LOOKUP_URI, e.lookup);
+                if (getContentResolver().delete(contact, null, null) > 0) done++;
+            }
+            if (done > 0) runOnUiThread(() -> Sounds.deleted(this));
+            return "نُقل إلى الأرشيف " + done + " من " + these.size();
+        }, true);
     }
 
     private boolean save(Entry e) { return save(e, archive, false); }
@@ -522,28 +566,42 @@ public class ContactsActivity extends Activity {
     }
 
     private void exportAll() {
-        if (!permitted()) return;
+        if (!permitted() || busy) return;
+        List<String> keys = new ArrayList<>();
+        try (Cursor c = getContentResolver().query(Contacts.CONTENT_URI,
+                new String[]{Contacts.LOOKUP_KEY}, null, null, null)) {
+            while (c != null && c.moveToNext()) keys.add(c.getString(0));
+        }
+        export(keys);
+    }
+
+    private void exportPicked() {
+        List<String> keys = new ArrayList<>();
+        for (Entry e : chosen()) keys.add(e.lookup);
+        export(keys);
+    }
+
+    /** ملف vcf في التنزيلات بأرقام صافية. */
+    private void export(List<String> keys) {
         File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
         dir.mkdirs();
         File to = Core.free(new File(dir, "contacts.vcf"));
-        int done = 0, failed = 0;
-        try (FileOutputStream out = new FileOutputStream(to);
-             Cursor c = getContentResolver().query(Contacts.CONTENT_URI,
-                     new String[]{Contacts.LOOKUP_KEY}, null, null, null)) {
-            while (c != null && c.moveToNext()) {
-                Uri vcard = Uri.withAppendedPath(Contacts.CONTENT_VCARD_URI, c.getString(0));
-                try (AssetFileDescriptor fd = getContentResolver().openAssetFileDescriptor(vcard, "r");
-                     InputStream in = fd.createInputStream()) {
-                    byte[] buf = new byte[8192];
-                    for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
-                    done++;
-                } catch (Exception one) { failed++; }
+        inBackground("جارٍ التصدير…", () -> {
+            int done = 0, failed = 0;
+            try (Writer out = new OutputStreamWriter(new FileOutputStream(to), "UTF-8")) {
+                for (String key : keys) {
+                    Uri vcard = Uri.withAppendedPath(Contacts.CONTENT_VCARD_URI, key);
+                    try (AssetFileDescriptor fd = getContentResolver().openAssetFileDescriptor(vcard, "r");
+                         InputStream in = fd.createInputStream()) {
+                        out.write(Core.cleanCards(text(in)));
+                        done++;
+                    } catch (Exception one) { failed++; }
+                }
+            } catch (IOException e) {
+                return "تعذر التصدير، امنح إذن الملفات من صفحة الصور";
             }
-        } catch (IOException e) {
-            toast("تعذر التصدير، امنح إذن الملفات من صفحة الصور");
-            return;
-        }
-        toast("صُدّر " + done + " إلى التنزيلات/" + to.getName() + (failed > 0 ? " وتعذر " + failed : ""));
+            return "صُدّر " + done + " إلى التنزيلات/" + to.getName() + (failed > 0 ? " وتعذر " + failed : "");
+        }, false);
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
