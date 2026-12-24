@@ -37,7 +37,7 @@ public class ArchiveActivity extends Activity {
     private final Map<String, List<File>> kinds = new LinkedHashMap<>();
     private String opened;                                 // الصنف المفتوح، واحد فقط
     private final Set<File> selected = new HashSet<>();
-    private final List<Object> rows = new ArrayList<>();   // String رمز الصنف، أو ALL، أو File، أو File[]، أو BUTTONS
+    private final List<Object> rows = new ArrayList<>();   // String رمز الصنف، أو ALL، أو File، أو File[]، أو END
     private int order;                                      // 0 الأحدث، 1 الأقدم، 2 الأصغر، 3 الأكبر
     private LinearLayout sorts;
     private final ExecutorService thumbs = Executors.newSingleThreadExecutor();
@@ -50,9 +50,9 @@ public class ArchiveActivity extends Activity {
     private boolean busy;
     private TextView status;
     private String full;          // ملف أرشيف صافي في الجوال ينتظر الاستعادة
-    private LinearLayout actions;    // نسخة ثابتة حين تكون أزرار الصنف خارج الشاشة
+    private LinearLayout actions;    // ثابتة فوق أيقونات الأسفل
     private ListView list;
-    private static final Object ALL = new Object(), BUTTONS = new Object();
+    private static final Object ALL = new Object(), END = new Object();
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -97,13 +97,10 @@ public class ArchiveActivity extends Activity {
         list.setAdapter(adapter);
         list.setDividerHeight(0);
         list.setSelector(android.R.color.transparent);
-        list.setOnScrollListener(new AbsListView.OnScrollListener() {
-            @Override public void onScrollStateChanged(AbsListView v, int state) { }
-            @Override public void onScroll(AbsListView v, int first, int visible, int total) { pin(); }
-        });
         page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
+        actions.setBackgroundColor(0xF2FFFFFF);
         page.addView(actions);
         page.addView(Ui.nav(this, "MORE", next -> {
             startActivity(next.equals("NUM") ? new Intent(this, ContactsActivity.class)
@@ -221,15 +218,17 @@ public class ArchiveActivity extends Activity {
                 for (int at = 0; at < files.size(); at += n)
                     rows.add(files.subList(at, Math.min(at + n, files.size())).toArray(new File[0]));
             else rows.addAll(files);
-            rows.add(BUTTONS);
+            rows.add(END);
         }
         showSorts();
         adapter.notifyDataSetChanged();
         if (!busy) status.setText(kinds.isEmpty() ? "الأرشيف فارغ. كل ما تحذفه يظهر هنا." : "");
         status.setVisibility(status.length() == 0 ? View.GONE : View.VISIBLE);
         actions.removeAllViews();
-        if (opened != null) fill(actions);
-        list.post(this::pin);
+        if (kinds.isEmpty()) return;
+        actions.addView(button(R.drawable.act_restore, "استرجاع", Ui.BLUE, this::restore));
+        actions.addView(button(R.drawable.act_export, "تصدير", Ui.BLUE, this::export));
+        actions.addView(button(R.drawable.act_delete, "حذف نهائي", Ui.PINK, this::delete));
     }
 
     /** فتح صنف أو إغلاقه يمسح علامات الصح. */
@@ -238,21 +237,6 @@ public class ArchiveActivity extends Activity {
         selected.clear();
         refresh();
         if (kind != null) list.setSelection(rows.indexOf(kind));   // عنوان المفتوح إلى الأعلى
-    }
-
-    private void fill(LinearLayout bar) {
-        bar.addView(button(R.drawable.act_restore, "استرجاع", Ui.SKY, this::restore));
-        bar.addView(button(R.drawable.act_export, "تصدير", Ui.SKY, this::export));
-        bar.addView(button(R.drawable.act_delete, "حذف نهائي", Ui.ROSE, this::delete));
-    }
-
-    /** الأزرار داخل الصنف، وتثبت أسفل الشاشة فقط حين يطول الصنف فلا تظهر. */
-    private void pin() {
-        if (actions == null) return;
-        int at = rows.indexOf(BUTTONS), last = list.getLastVisiblePosition();
-        boolean away = at >= 0 && last >= 0 && at > last && !selected.isEmpty();
-        int want = away ? View.VISIBLE : View.GONE;
-        if (actions.getVisibility() != want) actions.setVisibility(want);
     }
 
     private Comparator<File> sorting() {
@@ -353,13 +337,22 @@ public class ArchiveActivity extends Activity {
         return line;
     }
 
-    private TextView button(int picture, String label, int[] colors, Runnable click) {
-        TextView b = Ui.action(this, picture, label, colors, () -> {
-            if (selected.isEmpty()) message("حدد أولًا: علامة صح على «تحديد الكل» أو على ملف.");
+    /** بحجم أيقونات الأسفل، وباهت حتى تضع علامة صح. */
+    private TextView button(int picture, String label, int color, Runnable click) {
+        TextView b = Ui.text(this, label, 13);
+        b.setGravity(Gravity.CENTER);
+        b.setTextColor(color);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setPadding(0, Ui.dp(b, 6), 0, Ui.dp(b, 4));
+        b.setCompoundDrawablesWithIntrinsicBounds(0, picture, 0, 0);
+        b.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
+        b.setOnClickListener(v -> {
+            if (selected.isEmpty()) message("افتح الصنف، ثم ضع علامة صح.");
             else click.run();
         });
-        b.setEnabled(!busy);   // ثابتة لا تختفي
-        b.setAlpha(busy ? 0.5f : 1f);
+        b.setEnabled(!busy);
+        b.setAlpha(busy || selected.isEmpty() ? 0.35f : 1f);
+        b.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
         return b;
     }
 
@@ -577,12 +570,7 @@ public class ArchiveActivity extends Activity {
         @Override public View getView(int p, View old, ViewGroup parent) {
             Object row = rows.get(p);
             if (row instanceof String) return header((String) row);
-            if (row == BUTTONS) {
-                LinearLayout bar = new LinearLayout(ArchiveActivity.this);
-                bar.setGravity(Gravity.CENTER);
-                fill(bar);
-                return part(bar, 2, 8);
-            }
+            if (row == END) return part(new LinearLayout(ArchiveActivity.this), 2, 8);
             if (row instanceof File[]) {
                 File[] files = (File[]) row;
                 int inside = parent.getWidth() - 2 * Ui.dp(parent, 14);
@@ -645,9 +633,12 @@ public class ArchiveActivity extends Activity {
             LinearLayout.LayoutParams after = new LinearLayout.LayoutParams(Ui.dp(line, 26), Ui.dp(line, 26));
             after.setMarginStart(Ui.dp(line, 8));
             line.addView(picture, after);
-            TextView t = Ui.text(ArchiveActivity.this, label + " (" + files.size() + ") • " + size(files), 17);
+            TextView t = Ui.text(ArchiveActivity.this, label + " (" + files.size() + ") • " + size(files), 15);
+            t.setMaxLines(1);   // سطر واحد: يصغر الخط إن ضاق
+            t.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            t.setAutoSizeTextTypeUniformWithConfiguration(10, 15, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
             t.setTypeface(Typeface.DEFAULT_BOLD);
-            line.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            line.addView(t, new LinearLayout.LayoutParams(0, Ui.dp(line, 40), 1));
             if (on && MainActivity.gridded(kind))   // ضغطة: 1 ثم 2 ثم 3 ثم 4
                 line.addView(Ui.chip(ArchiveActivity.this, "▦ " + columns(kind), false, () -> {
                     getSharedPreferences("view", MODE_PRIVATE).edit()
@@ -668,7 +659,7 @@ public class ArchiveActivity extends Activity {
             int side = Ui.dp(line, 10), gap = Ui.dp(line, 4);
             int above = top > 0 ? gap : 0, below = bottom > 0 ? gap : 0;
             line.setBackground(new android.graphics.drawable.InsetDrawable(white, side, above, side, below));
-            int pad = Ui.dp(line, inner), edge = side + Ui.dp(line, where == 1 && inner == 4 || where == 2 ? 4 : 14);
+            int pad = Ui.dp(line, inner), edge = side + Ui.dp(line, where == 1 && inner == 4 ? 4 : 14);
             line.setPadding(edge, pad / 2 + above, edge, pad / 2 + below);
             return line;
         }
