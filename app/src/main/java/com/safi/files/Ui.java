@@ -73,6 +73,12 @@ final class Ui {
         return t;
     }
 
+    /** مربع التحديد في كل الصفحات: أخضر بصح أبيض. */
+    static void tick(android.widget.CheckBox box) {
+        box.setButtonDrawable(R.drawable.box_tick_paper);
+        box.setButtonTintList(null);
+    }
+
     /** بطاقة بيضاء لصف في القائمة، بهامش حولها. */
     static void card(View row) {
         GradientDrawable white = box(row, 0xE6FFFFFF, 20, Color.WHITE);

@@ -181,6 +181,7 @@ public class MainActivity extends Activity {
         word.setPadding(dp(4), 0, 0, 0);
         selectRow.addView(word);
         pick = new CheckBox(this);
+        Ui.tick(pick);
         pick.setOnClickListener(v -> {
             picking = pick.isChecked();
             weekly = false;
@@ -890,7 +891,9 @@ public class MainActivity extends Activity {
                 line = new LinearLayout(MainActivity.this);
                 line.setGravity(Gravity.CENTER_VERTICAL);
                 line.addView(text("", 18), new LinearLayout.LayoutParams(0, -2, 1));
-                line.addView(new CheckBox(MainActivity.this));
+                CheckBox all_ = new CheckBox(MainActivity.this);
+                Ui.tick(all_);
+                line.addView(all_);
             }
             ((TextView) line.getChildAt(0)).setText(h.title);
             CheckBox box = (CheckBox) line.getChildAt(1);
@@ -924,6 +927,7 @@ public class MainActivity extends Activity {
                     ImageView image = new ImageView(MainActivity.this);
                     frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
                     CheckBox box = new CheckBox(MainActivity.this);
+                    Ui.tick(box);
                     box.setClickable(false);
                     box.setFocusable(false);
                     box.setBackgroundColor(Color.argb(110, 0, 0, 0));
@@ -1029,6 +1033,7 @@ public class MainActivity extends Activity {
                 line.setGravity(Gravity.CENTER_VERTICAL);
                 Ui.card(line);
                 CheckBox box = new CheckBox(MainActivity.this);
+                Ui.tick(box);
                 box.setFocusable(false);
                 line.addView(box);
                 ImageView small = new ImageView(MainActivity.this);

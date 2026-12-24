@@ -80,6 +80,7 @@ public class ArchiveActivity extends Activity {
         LinearLayout info = new LinearLayout(this);
         info.setGravity(Gravity.CENTER_VERTICAL);
         everything = new CheckBox(this);
+        Ui.tick(everything);
         everything.setText("تحديد الكل");
         everything.setOnClickListener(v -> {
             selected.clear();
@@ -444,6 +445,7 @@ public class ArchiveActivity extends Activity {
             int pad = Ui.dp(line, 8);
             line.setPadding(pad, pad / 2, pad, pad / 2);
             CheckBox box = new CheckBox(ArchiveActivity.this);
+            Ui.tick(box);
             box.setFocusable(false);
             line.addView(box);
             if (row instanceof String) {

@@ -213,6 +213,7 @@ public class ContactsActivity extends Activity {
             Entry e = (Entry) row;
             {
                 CheckBox box = new CheckBox(ContactsActivity.this);
+                Ui.tick(box);
                 box.setFocusable(false);
                 box.setChecked(selected.contains(e.id));
                 box.setOnCheckedChangeListener((v, on) -> {

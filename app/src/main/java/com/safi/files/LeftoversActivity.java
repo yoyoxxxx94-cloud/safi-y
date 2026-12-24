@@ -60,8 +60,8 @@ public class LeftoversActivity extends Activity {
         tools.setGravity(Gravity.CENTER_VERTICAL);
         tools.setPadding(Ui.dp(tools, 8), 0, Ui.dp(tools, 8), 0);
         pick = new CheckBox(this);
+        Ui.tick(pick);
         pick.setText("تحديد");
-        pick.setButtonTintList(ColorStateList.valueOf(Ui.GREEN));
         pick.setOnClickListener(v -> {
             selected.clear();
             if (pick.isChecked()) selected.addAll(shown);
@@ -184,7 +184,7 @@ public class LeftoversActivity extends Activity {
         @Override public View getView(int p, View old, ViewGroup parent) {
             Object row = rows.get(p);
             CheckBox box = new CheckBox(LeftoversActivity.this);
-            box.setButtonTintList(ColorStateList.valueOf(Ui.GREEN));
+            Ui.tick(box);
             box.setPadding(Ui.dp(box, 8), Ui.dp(box, 8), Ui.dp(box, 8), Ui.dp(box, 8));
             if (row instanceof Day) {
                 Day day = (Day) row;
