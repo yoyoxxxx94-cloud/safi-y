@@ -54,6 +54,25 @@ final class Ui {
         t.invalidate();
     }
 
+    /** زر إجراء: أيقونة تحتها اسمها، ويتقاسم الأزرار عرض الشريط. */
+    static TextView action(Activity a, int picture, String label, int[] colors, Runnable click) {
+        TextView t = new TextView(a);
+        t.setText(label);
+        t.setTextSize(11);
+        t.setSingleLine(true);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(Color.WHITE);
+        t.setGravity(Gravity.CENTER);
+        t.setCompoundDrawablesWithIntrinsicBounds(0, picture, 0, 0);
+        t.setPadding(0, dp(t, 8), 0, dp(t, 6));
+        t.setBackground(fade(t, colors, GradientDrawable.Orientation.TOP_BOTTOM, 14));
+        t.setOnClickListener(v -> click.run());
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        p.setMargins(dp(t, 3), dp(t, 4), dp(t, 3), dp(t, 4));
+        t.setLayoutParams(p);
+        return t;
+    }
+
     /** بطاقة بيضاء لصف في القائمة، بهامش حولها. */
     static void card(View row) {
         GradientDrawable white = box(row, 0xE6FFFFFF, 20, Color.WHITE);

@@ -3,6 +3,8 @@ package com.safi.files;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.text.format.Formatter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -49,7 +51,8 @@ public class ViewerActivity extends Activity {
     private PdfRenderer pdf;
     private WebView web;
     private VideoView player;
-    private LinearLayout content, top;
+    private LinearLayout content, top, bar;
+    private boolean wantsTranslation;
     private Supplier<String> words;   // نص الصفحة المعروضة، للترجمة
     private static final int TRANSLATE_LIMIT = 5000;
     private ZipFile zip;
@@ -75,6 +78,7 @@ public class ViewerActivity extends Activity {
         setContentView(page);
 
         String type = Core.type(file.getName()), name2 = file.getName(), ext = Reader.ext(name2);
+        wantsTranslation = b == null && getIntent().getBooleanExtra("translate", false);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         page.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -100,9 +104,23 @@ public class ViewerActivity extends Activity {
         }
     }
 
+    /** هل يُستخرج من هذا الملف نص يُترجم؟ PDF لا. */
+    static boolean canTranslate(String name) {
+        return Reader.page(name)
+                || Reader.ext(name).matches("txt|md|json|xml|js|py|java|kt|css|sh|php|log|ini|srt|vtt|yml|yaml|stacktrace|html|htm|epub");
+    }
+
     private void translatable(Supplier<String> source) {
-        if (words == null) top.addView(Ui.chip(this, "ترجمة", false, this::translate));
+        if (words == null) {
+            if (bar == null) top.addView(Ui.chip(this, "ترجمة", false, this::translate));
+            else bar.addView(Ui.action(this, R.drawable.act_translate, "ترجمة", Ui.SKY, this::translate),
+                    bar.getChildCount() - 1);   // قبل «معلومات»
+        }
         words = source;
+        if (wantsTranslation) {   // ضُغط «ترجمة» من القائمة
+            wantsTranslation = false;
+            getWindow().getDecorView().post(this::translate);
+        }
     }
 
     /** يرسل النص إلى تطبيق «ترجمة Google»، ولا يُرسل شيء إلا بضغطك. */
@@ -181,22 +199,50 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    /** أزرار أسفل الملف: إبقاء، تغيير الاسم، حذف إلى الأرشيف. */
+    /** أزرار أسفل الملف، وهي نفسها أزرار القائمة ومعها «إبقاء». */
     private void actions(LinearLayout page) {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setPadding(Ui.dp(bar, 8), Ui.dp(bar, 4), Ui.dp(bar, 8), Ui.dp(bar, 4));
-        String[] labels = {"إبقاء", "تغيير الاسم", "حذف"};
-        Runnable[] jobs = {this::finish, this::rename, this::delete};
-        for (int k = 0; k < 3; k++) {
-            Runnable job = jobs[k];
-            TextView t = Ui.chip(this, labels[k], k == 0, job);
-            t.setGravity(Gravity.CENTER);
-            LinearLayout holder = new LinearLayout(this);
-            holder.setGravity(Gravity.CENTER);
-            holder.addView(t);
-            bar.addView(holder, new LinearLayout.LayoutParams(0, -2, 1));
-        }
+        bar = new LinearLayout(this);
+        bar.setPadding(Ui.dp(bar, 6), 0, Ui.dp(bar, 6), Ui.dp(bar, 4));
+        bar.addView(Ui.action(this, R.drawable.act_keep, "إبقاء", Ui.PEACH, this::finish));
+        bar.addView(Ui.action(this, R.drawable.act_share, "مشاركة", Ui.SKY, this::share));
+        bar.addView(Ui.action(this, R.drawable.act_delete, "حذف", Ui.ROSE, this::delete));
+        bar.addView(Ui.action(this, R.drawable.act_rename, "تسمية", Ui.SKY, this::rename));
+        if (Core.type(file.getName()).equals("IMG"))
+            bar.addView(Ui.action(this, R.drawable.act_shrink, "تخفيف", Ui.SKY, this::shrink));
+        bar.addView(Ui.action(this, R.drawable.act_info, "معلومات", Ui.SKY, this::info));
         page.addView(bar);
+    }
+
+    private void share() {
+        Uri uri = OpenProvider.uriFor(file);
+        Intent send = new Intent(Intent.ACTION_SEND).setType(OpenProvider.mime(file.getName()))
+                .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        send.setClipData(ClipData.newRawUri("", uri));
+        startActivity(Intent.createChooser(send, "مشاركة"));
+    }
+
+    /** نسخة مخففة بجوار الأصل، والأصل لا يتغير. */
+    private void shrink() {
+        toast("جارٍ التخفيف…");
+        render.execute(() -> {
+            File small = Shrink.copy(file);
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (small == null) {
+                    toast("لم تُنشأ نسخة: الصورة خفيفة أصلًا أو تعذرت قراءتها");
+                    return;
+                }
+                changed(small);
+                new AlertDialog.Builder(this).setMessage("أُضيفت نسخة مخففة بجوار الأصل.\nالأصل: "
+                        + Formatter.formatShortFileSize(this, file.length()) + "\nالمخففة: "
+                        + Formatter.formatShortFileSize(this, small.length())).setPositiveButton("حسنًا", null).show();
+            });
+        });
+    }
+
+    private void info() {
+        new AlertDialog.Builder(this).setMessage("الحجم: " + Formatter.formatShortFileSize(this, file.length())
+                + "\n" + file.getPath()).setPositiveButton("إغلاق", null).show();
     }
 
     private void rename() {

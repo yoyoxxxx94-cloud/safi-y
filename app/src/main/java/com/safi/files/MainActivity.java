@@ -564,9 +564,18 @@ public class MainActivity extends Activity {
             refresh();
         }));
         if (!selecting) return;
-        actions.addView(button("مشاركة", v -> share()));
-        actions.addView(button("حذف", v -> moveToBin()));
-        actions.addView(button("المزيد", v -> more()));
+        List<Core.Item> picked = chosen();
+        boolean images = !picked.isEmpty();
+        for (Core.Item i : picked) images &= Core.type(i.file.getName()).equals("IMG");
+        actions.addView(Ui.action(this, R.drawable.act_share, "مشاركة", Ui.SKY, this::share));
+        actions.addView(Ui.action(this, R.drawable.act_delete, "حذف", Ui.ROSE, this::moveToBin));
+        if (picked.size() == 1) actions.addView(Ui.action(this, R.drawable.act_rename, "تسمية", Ui.SKY, this::rename));
+        if (images) actions.addView(Ui.action(this, R.drawable.act_shrink, "تخفيف", Ui.SKY, this::shrink));
+        if (picked.size() == 1 && ViewerActivity.canTranslate(picked.get(0).file.getName()))
+            actions.addView(Ui.action(this, R.drawable.act_translate, "ترجمة", Ui.SKY, () ->
+                    startActivity(new Intent(this, ViewerActivity.class)
+                            .putExtra("path", picked.get(0).file.getPath()).putExtra("translate", true))));
+        actions.addView(Ui.action(this, R.drawable.act_info, "معلومات", Ui.SKY, this::info));
     }
 
     private void paintChoice(TextView t, boolean on) {
@@ -574,26 +583,12 @@ public class MainActivity extends Activity {
         t.setBackground(Ui.box(t, on ? Ui.BLUE : Color.WHITE, 18, Ui.BLUE));
     }
 
-    private void more() {
-        List<String> choices = new ArrayList<>();
-        choices.add("إعادة تسمية");
-        boolean images = !chosen().isEmpty();
-        for (Core.Item i : chosen()) images &= Core.type(i.file.getName()).equals("IMG");
-        if (images) choices.add("تخفيف الحجم");
-        choices.add("معلومات");
-        new AlertDialog.Builder(this)
-                .setItems(choices.toArray(new String[0]), (d, which) -> {
-                    String choice = choices.get(which);
-                    if (choice.equals("إعادة تسمية")) rename();
-                    else if (choice.equals("تخفيف الحجم")) shrink();
-                    else {
-                        long total = 0;
-                        for (Core.Item i : chosen()) total += i.size;
-                        String info = "العدد: " + chosen().size() + "\nالحجم: " + size(total);
-                        if (chosen().size() == 1) info += "\n" + chosen().get(0).file.getPath();
-                        new AlertDialog.Builder(this).setMessage(info).setPositiveButton("إغلاق", null).show();
-                    }
-                }).show();
+    private void info() {
+        long total = 0;
+        for (Core.Item i : chosen()) total += i.size;
+        String text = "العدد: " + chosen().size() + "\nالحجم: " + size(total);
+        if (chosen().size() == 1) text += "\n" + chosen().get(0).file.getPath();
+        new AlertDialog.Builder(this).setMessage(text).setPositiveButton("إغلاق", null).show();
     }
 
     private void shrink() {
