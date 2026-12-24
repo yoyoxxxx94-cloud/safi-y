@@ -54,6 +54,7 @@ public class LeftoversActivity extends Activity {
             if (!busy) search();
         });
         ((LinearLayout.LayoutParams) updates.getLayoutParams()).topMargin = Ui.dp(updates, 8);
+        Updater.atFirst(this, updates, folders ? "EMPTY" : "LEFT");
         page.addView(updates);
 
         LinearLayout tools = new LinearLayout(this);

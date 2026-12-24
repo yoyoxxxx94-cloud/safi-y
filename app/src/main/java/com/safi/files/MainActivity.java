@@ -109,11 +109,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static String about(String type) {
-        for (String[] m : MORE) if (m[0].equals(type)) return m[2];
-        return null;
-    }
-
     private final Map<String, Integer> counts = new HashMap<>();
     private int leftovers, emptyFolders;           // أعداد لصفحة المزيد
     private String office = "";                    // فرز أوفيس: "" الكل، أو DOC أو XLS أو PPT
@@ -600,18 +595,13 @@ public class MainActivity extends Activity {
         ((View) top.getParent()).setPadding(0, dp(8), 0, 0);
         dupButton.setVisibility(tab.equals("MORE") ? View.GONE : View.VISIBLE);
         Ui.mark(dupButton, dups);
-        update.setVisibility(tab.equals("VID") ? View.VISIBLE : View.GONE);
+        update.setVisibility(tab.equals(NavPrefs.slots(this).get(0)) ? View.VISIBLE : View.GONE);
         refreshButton.page(tab.equals("MORE") ? "أخرى" : name(tab), tab.equals("MORE") ? R.drawable.sync : icon(tab));
         archiveButton.setVisibility(tab.equals("MORE") ? View.VISIBLE : View.GONE);
         navHolder.removeAllViews();
         navHolder.addView(Ui.nav(this, tab, this::go), new LinearLayout.LayoutParams(-1, -2));
 
         filters.removeAllViews();
-        if (about(tab) != null) {
-            TextView hint = text(about(tab), 13);
-            hint.setTextColor(Color.GRAY);
-            filters.addView(hint);
-        }
         if (!tab.equals("MORE")) {
             if (tab.equals("OFFICE")) {
                 LinearLayout sorts = new LinearLayout(this);

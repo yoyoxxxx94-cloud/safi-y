@@ -113,6 +113,11 @@ final class Updater {
 
     static Btn pageButton(LinearLayout bar) { return (Btn) bar.getChildAt(0); }
 
+    /** «تحديث التطبيق» في صفحة المكان رقم 1، حين تكون صفحة مستقلة. */
+    static void atFirst(Activity a, LinearLayout bar, String key) {
+        if (NavPrefs.slots(a).get(0).equals(key)) check(a, appButton(a, bar), false);
+    }
+
     static Btn appButton(Activity a, LinearLayout bar) {
         Btn app = new Btn(a);
         paint(app, BLUE, BuildConfig.VERSION_CODE);

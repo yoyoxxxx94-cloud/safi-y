@@ -67,6 +67,7 @@ public class ContactsActivity extends Activity {
             done.run();
         });
         dupButton = Ui.duplicates(this, updates, () -> { dups = !dups; selected.clear(); show(); });
+        Updater.atFirst(this, updates, "NUM");
         page.addView(updates);
 
         filters = new LinearLayout(this);
