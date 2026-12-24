@@ -29,6 +29,7 @@ final class Sounds {
             p.release();
             if (player == p) player = null;
         });
+        player.setVolume(0.5f, 0.5f);   // نصف صوت الوسائط
         player.start();
     }
 }
