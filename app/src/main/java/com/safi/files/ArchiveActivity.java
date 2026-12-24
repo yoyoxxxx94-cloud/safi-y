@@ -273,7 +273,7 @@ public class ArchiveActivity extends Activity {
     }
 
     private int columns(String kind) {
-        int first = kind.equals("IMG") ? 4 : kind.equals("PDF") ? 3 : 1;
+        int first = kind.equals("IMG") || kind.equals("SHOT") ? 4 : kind.equals("PDF") ? 3 : 1;
         return getSharedPreferences("view", MODE_PRIVATE).getInt("arch_cols_" + kind, first);
     }
 

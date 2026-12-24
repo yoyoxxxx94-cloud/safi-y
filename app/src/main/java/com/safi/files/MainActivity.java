@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     private static final String[][] MORE = {
             {"LEFT", "المخلفات", "مجلدات فارغة وملفات تثبيت ومؤقتة، وبقايا قد تكون لتطبيقات محذوفة."},
             {"EMPTY", "المجلدات الفارغة", "مجلدات لا شيء فيها. مجلدات الجوال الأساسية وواتساب وتليجرام لا تظهر."},
+            {"SHOT", "لقطات الشاشة", "صور التقطتها لشاشة الجوال. كثير منها مؤقت."},
             {"PDF", "PDF", "مستندات ثابتة التنسيق."},
             {"OFFICE", "أوفيس", "ملفات Word وExcel وPowerPoint."},
             {"HTML", "ملفات HTML", "صفحات ويب أو برامج صغيرة تفتح في المتصفح."},
@@ -393,7 +394,7 @@ public class MainActivity extends Activity {
         update.setVisibility(tab.equals("VID") ? View.VISIBLE : View.GONE);
         refreshButton.page(tab.equals("MORE") ? "أخرى" : name(tab), tab.equals("VID") ? R.drawable.nav_vid
                 : tab.equals("IMG") ? R.drawable.nav_img : tab.equals("PDF") ? R.drawable.nav_pdf
-                : tab.equals("AUDIO") ? R.drawable.nav_audio : R.drawable.sync);
+                : tab.equals("AUDIO") ? R.drawable.nav_audio : tab.equals("SHOT") ? R.drawable.nav_shot : R.drawable.sync);
         archiveButton.setVisibility(tab.equals("MORE") ? View.VISIBLE : View.GONE);
         boolean section = tab.equals("VID") || tab.equals("IMG") || tab.equals("AUDIO");
         navHolder.removeAllViews();
@@ -497,19 +498,20 @@ public class MainActivity extends Activity {
 
     /** الشبكة في أيقونات الصور والفيديو والصوتيات وPDF فقط، وكذلك في الأرشيف. */
     static boolean gridded(String type) {
-        return type.equals("IMG") || type.equals("VID") || type.equals("AUDIO") || type.equals("PDF");
+        return type.equals("IMG") || type.equals("SHOT") || type.equals("VID") || type.equals("AUDIO")
+                || type.equals("PDF");
     }
 
     /** عدد الأعمدة في الصفحة الحالية. */
     private int columns() {
         if (!gridded(tab)) return 1;
-        int first = tab.equals("IMG") ? 4 : tab.equals("PDF") ? view.getInt("columns", 3) : 1;
+        int first = tab.equals("IMG") || tab.equals("SHOT") ? 4 : tab.equals("PDF") ? view.getInt("columns", 3) : 1;
         return view.getInt("cols_" + tab, first);
     }
 
     private void addRows(List<Core.Item> items) {
         // عمود واحد لما لا صورة له يعني القائمة المفصلة
-        if (columns() > 1 || tab.equals("IMG") || tab.equals("PDF") || tab.equals("VID")) addGrid(items);
+        if (columns() > 1 || tab.equals("IMG") || tab.equals("SHOT") || tab.equals("PDF") || tab.equals("VID")) addGrid(items);
         else rows.addAll(items);
     }
 
@@ -649,7 +651,7 @@ public class MainActivity extends Activity {
         ClipData clip = ClipData.newRawUri("", uris.get(0));
         for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
         Intent send = new Intent(Intent.ACTION_SEND_MULTIPLE)
-                .setType(tab.equals("IMG") ? "image/*" : tab.equals("VID") ? "video/*"
+                .setType(tab.equals("IMG") || tab.equals("SHOT") ? "image/*" : tab.equals("VID") ? "video/*"
                         : tab.equals("AUDIO") ? "audio/*" : "*/*")
                 .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -888,7 +890,12 @@ public class MainActivity extends Activity {
             }
             String head = m[1] + "  (" + counts.getOrDefault(m[0], 0) + ")";
             SpannableString both = new SpannableString(head + "\n" + m[2]);
-            t.setCompoundDrawablesRelativeWithIntrinsicBounds(badge(String.valueOf(rows.indexOf(m) + 1)), null, null, null);
+            android.graphics.drawable.Drawable icon = null;   // أيقونة تدل على القسم، يسارًا
+            if (m[0].equals("SHOT")) {
+                icon = getDrawable(R.drawable.nav_shot).mutate();
+                icon.setTint(Ui.BLUE);
+            }
+            t.setCompoundDrawablesRelativeWithIntrinsicBounds(badge(String.valueOf(rows.indexOf(m) + 1)), null, icon, null);
             t.setCompoundDrawablePadding(dp(12));
             both.setSpan(new RelativeSizeSpan(0.72f), head.length(), both.length(), 0);
             both.setSpan(new ForegroundColorSpan(Color.GRAY), head.length(), both.length(), 0);
@@ -925,7 +932,7 @@ public class MainActivity extends Activity {
         private View grid(Core.Item[] items, LinearLayout line, int width) {
             if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
             boolean video = tab.equals("VID");
-            boolean doc = !video && !tab.equals("IMG");   // ورقة بإطار وتحتها اسمها
+            boolean doc = !video && !tab.equals("IMG") && !tab.equals("SHOT");   // ورقة بإطار وتحتها اسمها
             int n = columns();
             int side = width / n;
             if (line != null && line.getChildCount() != n) line = null;

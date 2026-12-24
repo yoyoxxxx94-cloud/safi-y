@@ -20,7 +20,7 @@ final class Archive {
     static final long PART = 1900L * 1000 * 1000;
 
     static final String[][] KINDS = {
-            {"IMG", "الصور"}, {"VID", "الفيديو"}, {"NUM", "الأرقام"}, {"PDF", "PDF"}, {"AUDIO", "الصوتيات"},
+            {"IMG", "الصور"}, {"SHOT", "لقطات الشاشة"}, {"VID", "الفيديو"}, {"NUM", "الأرقام"}, {"PDF", "PDF"}, {"AUDIO", "الصوتيات"},
             {"DOC", "ملفات Word"}, {"XLS", "ملفات Excel"}, {"PPT", "عروض PowerPoint"}, {"HTML", "ملفات HTML"},
             {"MHT", "صفحات MHT"}, {"TXT", "ملفات نصية"}, {"ZIP", "ملفات مضغوطة"}, {"BACKUP", "نسخ احتياطية"}, {"APK", "تطبيقات APK"},
             {"JSON", "ملفات JSON"}, {"CODE", "ملفات برمجة"}, {"SVG", "رسومات SVG"}, {"D3", "مجسمات"},
@@ -131,7 +131,8 @@ final class Archive {
             String name = path != null ? new File(path).getName() : f.getName().replaceFirst("^\\d+__", "");
             if (name.startsWith(".") || name.isEmpty()) name = f.getName();
             try {
-                File to = Core.free(new File(folder(root, Core.isBackup(name) || isSafi(f) ? "BACKUP" : Core.type(name)), name));
+                File to = Core.free(new File(folder(root, Core.isBackup(name) || isSafi(f) ? "BACKUP"
+                        : Core.isShot(new File(path != null ? path : name)) ? "SHOT" : Core.type(name)), name));
                 if (!f.renameTo(to)) continue;
                 if (path != null && path.startsWith(base)) map.put(key(to), path.substring(base.length()));
                 moved++;

@@ -61,10 +61,20 @@ final class Core {
 
     private static final Map<String, Boolean> SAFI_ZIPS = new java.util.concurrent.ConcurrentHashMap<>();
 
+    /** لقطة شاشة: صورة اسمها كذلك أو في مجلد اللقطات. */
+    static boolean isShot(File f) {
+        if (!type(f.getName()).equals("IMG")) return false;
+        String n = f.getName().toLowerCase(Locale.ROOT);
+        File dir = f.getParentFile();
+        return n.startsWith("screenshot") || n.startsWith("screen_shot") || n.startsWith("لقطة شاشة")
+                || dir != null && dir.getName().equalsIgnoreCase("Screenshots");
+    }
+
     /** قسم الملف: «نسخ احتياطية» تسبق نوعه. ويُعرف أرشيف صافي من محتواه ولو تغير اسمه. */
     static String kind(File f) {
         String name = f.getName();
         if (isBackup(name)) return "BACKUP";
+        if (isShot(f)) return "SHOT";
         if (name.toLowerCase(Locale.ROOT).endsWith(".zip") && SAFI_ZIPS.computeIfAbsent(
                 f.getPath() + ":" + f.length() + ":" + f.lastModified(), k -> Archive.isSafi(f))) return "BACKUP";
         return type(name);
