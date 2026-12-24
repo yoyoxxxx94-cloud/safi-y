@@ -24,7 +24,8 @@ final class Archive {
             {"DOC", "ملفات Word"}, {"XLS", "ملفات Excel"}, {"PPT", "عروض PowerPoint"}, {"HTML", "ملفات HTML"},
             {"MHT", "صفحات MHT"}, {"TXT", "ملفات نصية"}, {"ZIP", "ملفات مضغوطة"}, {"APK", "تطبيقات APK"},
             {"JSON", "ملفات JSON"}, {"CODE", "ملفات برمجة"}, {"SVG", "رسومات SVG"}, {"D3", "مجسمات"},
-            {"SKILL", "مهارات SKILL"}, {"OFD", "ملفات OFD"}, {"OTHER", "ملفات أخرى"}};
+            {"SKILL", "مهارات SKILL"}, {"OFD", "ملفات OFD"}, {"EBOOK", "كتب إلكترونية"},
+            {"CARD", "جهات ومواعيد"}, {"DESIGN", "ملفات تصميم"}, {"FONT", "خطوط"}, {"OTHER", "ملفات أخرى"}};
 
     private static boolean known(String kind) {
         for (String[] k : KINDS) if (k[0].equals(kind)) return true;

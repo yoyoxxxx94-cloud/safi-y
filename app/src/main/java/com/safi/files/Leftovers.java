@@ -57,6 +57,40 @@ final class Leftovers {
         }
     }
 
+    private static final Set<String> MAIN = new HashSet<>(Arrays.asList(
+            "DCIM", "Download", "Downloads", "Documents", "Pictures", "Music", "Movies", "Alarms",
+            "Notifications", "Ringtones", "Podcasts", "Audiobooks", "Recordings",
+            "DCIM/Camera", "Pictures/Screenshots"));
+
+    /**
+     * المجلدات الفارغة أينما كانت، ومنها ما لا يحوي إلا مجلدات فارغة (يُذكر الأعلى فقط).
+     * لا تُذكر مجلدات الجوال الأساسية، ولا واتساب وتليجرام وما فيهما، ولا المخفية.
+     */
+    static List<File> emptyFolders(File root) {
+        List<File> out = new ArrayList<>();
+        hollow(root, "", out);
+        return out;
+    }
+
+    /** true إن كان المجلد فارغًا ويجوز حذفه؛ وإلا أضاف أبناءه الفارغين إلى out. */
+    private static boolean hollow(File dir, String path, List<File> out) {
+        File[] kids = dir.listFiles();
+        if (kids == null) return false;
+        boolean all = true;
+        List<File> empty = new ArrayList<>();
+        for (File f : kids) {
+            String n = f.getName(), low = n.toLowerCase(Locale.ROOT);
+            boolean keep = !f.isDirectory() || Files.isSymbolicLink(f.toPath()) || n.startsWith(".")
+                    || low.contains("whatsapp") || low.contains("telegram")
+                    || path.isEmpty() && (n.equals("Android") || n.equals(Core.TRASH) || n.equals(Archive.DIR));
+            if (!keep && hollow(f, path.isEmpty() ? n : path + "/" + n, out)) empty.add(f);
+            else all = false;
+        }
+        if (all && !path.isEmpty() && !MAIN.contains(path)) return true;
+        out.addAll(empty);
+        return false;
+    }
+
     /** الملفات الظاهرة داخل مجلد. المخفية تبقى في مكانها. */
     static List<File> files(File dir) {
         List<File> out = new ArrayList<>();

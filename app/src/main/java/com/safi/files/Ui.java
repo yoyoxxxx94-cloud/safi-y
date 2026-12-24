@@ -16,8 +16,8 @@ final class Ui {
     static final int GREEN = Color.rgb(106, 159, 53);   // عشبي
     static final int PINK = Color.rgb(228, 103, 155);
     static final int ORANGE = Color.rgb(240, 138, 36);
-    private static final String[][] NAV = {{"VID", "الفيديو"}, {"IMG", "الصور"}, {"NUM", "الأرقام"}, {"PDF", "PDF"}, {"MORE", "المزيد"}};
-    private static final int[] ICONS = {R.drawable.nav_vid, R.drawable.nav_img, R.drawable.nav_num, R.drawable.nav_pdf, R.drawable.nav_more};
+    private static final String[][] NAV = {{"VID", "الفيديو"}, {"IMG", "الصور"}, {"AUDIO", "الصوتيات"}, {"NUM", "الأرقام"}, {"MORE", "المزيد"}};
+    private static final int[] ICONS = {R.drawable.nav_vid, R.drawable.nav_img, R.drawable.nav_audio, R.drawable.nav_num, R.drawable.nav_more};
 
     static final String ZERO = "0 بايت • فارغ";
 

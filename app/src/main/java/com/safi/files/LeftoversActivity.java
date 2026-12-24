@@ -26,7 +26,7 @@ public class LeftoversActivity extends Activity {
     private Button remove;
     private CheckBox pick;
     private TextView byEmpty, byDay, status;
-    private boolean daily, busy;
+    private boolean daily, busy, folders;   // folders = قسم «المجلدات الفارغة»
     private Leftovers.Found found = new Leftovers.Found();
     private final Set<File> selected = new LinkedHashSet<>();
     private final Set<File> orphans = new HashSet<>(), empties = new HashSet<>();
@@ -42,11 +42,12 @@ public class LeftoversActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         root = Environment.getExternalStorageDirectory();
+        folders = getIntent().getBooleanExtra("folders", false);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         page.setBackgroundColor(Color.WHITE);
-        TextView title = Ui.text(this, "المخلفات", 24);
+        TextView title = Ui.text(this, folders ? "المجلدات الفارغة" : "المخلفات", 24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         page.addView(title);
 
@@ -66,6 +67,10 @@ public class LeftoversActivity extends Activity {
         byDay = Ui.chip(this, "يوم", false, () -> choose(true));
         tools.addView(byEmpty);
         tools.addView(byDay);
+        if (folders) {
+            byEmpty.setVisibility(View.GONE);
+            byDay.setVisibility(View.GONE);
+        }
         page.addView(tools);
         status = Ui.text(this, "", 13);
         status.setTextColor(Ui.ORANGE);
@@ -94,7 +99,12 @@ public class LeftoversActivity extends Activity {
         refresh();
         status.setText("جارٍ الفحص…");
         new Thread(() -> {
-            Leftovers.Found result = Leftovers.find(root, this::installed);
+            Leftovers.Found result;
+            if (folders) {
+                result = new Leftovers.Found();
+                result.empty.addAll(Leftovers.emptyFolders(root));
+                for (File card : Cards.find(this)) result.empty.addAll(Leftovers.emptyFolders(card));
+            } else result = Leftovers.find(root, this::installed);
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 busy = false;
@@ -184,7 +194,9 @@ public class LeftoversActivity extends Activity {
             String detail = empties.contains(f) || !orphans.contains(f) && f.length() == 0 ? Ui.ZERO
                     : orphans.contains(f) ? Leftovers.files(f).size() + " ملف • قد يكون لتطبيق محذوف (تخمين)"
                     : Formatter.formatFileSize(LeftoversActivity.this, f.length());
-            box.setText(Ui.red("\u200E" + f.getPath().substring(root.getPath().length() + 1) + "\n" + detail));
+            String where = f.getPath().startsWith(root.getPath() + File.separator)
+                    ? f.getPath().substring(root.getPath().length() + 1) : f.getPath();
+            box.setText(Ui.red("\u200E" + where + "\n" + detail));
             box.setChecked(selected.contains(f));
             box.setOnClickListener(v -> {
                 if (box.isChecked()) selected.add(f); else selected.remove(f);
@@ -210,7 +222,8 @@ public class LeftoversActivity extends Activity {
             int moved = 0, removed = 0, failed = 0;
             for (File f : picked) {
                 if (empties.contains(f)) {
-                    if (f.delete()) removed++; else failed++;   // لا يُحذف إن امتلأ منذ الفحص
+                    Leftovers.prune(f);   // لا يُحذف ما امتلأ منذ الفحص
+                    if (f.exists()) failed++; else removed++;
                     continue;
                 }
                 List<File> files = orphans.contains(f) ? Leftovers.files(f) : Collections.singletonList(f);

@@ -151,7 +151,7 @@ public class ContactsActivity extends Activity {
         chips.addView(Ui.chip(this, "الأقدم", oldest, () -> { oldest = true; show(); }));
         chips.addView(Ui.chip(this, "تصدير الكل", false, this::exportAll));
         chips.addView(Ui.chip(this, "استيراد", false, () -> startActivityForResult(
-                new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/*"), 3)));
+                new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/*"), 3)));
         HorizontalScrollView scroll = new HorizontalScrollView(this);
         scroll.addView(chips);
         filters.addView(scroll);

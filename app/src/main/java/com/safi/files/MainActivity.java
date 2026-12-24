@@ -47,10 +47,9 @@ public class MainActivity extends Activity {
     /** أقسام «المزيد»: الرمز، الاسم، شرح مبسط. */
     private static final String[][] MORE = {
             {"LEFT", "المخلفات", "مجلدات فارغة وملفات تثبيت ومؤقتة، وبقايا قد تكون لتطبيقات محذوفة."},
-            {"AUDIO", "الصوتيات", "أناشيد وشيلات وتسجيلات ومقاطع صوتية (mp3 وm4a وغيرها)."},
-            {"DOC", "ملفات Word", "مستندات للكتابة: خطابات ونماذج ومذكرات."},
-            {"XLS", "ملفات Excel", "جداول وحسابات وكشوف."},
-            {"PPT", "عروض PowerPoint", "شرائح عرض تقديمي."},
+            {"EMPTY", "المجلدات الفارغة", "مجلدات لا شيء فيها. مجلدات الجوال الأساسية وواتساب وتليجرام لا تظهر."},
+            {"PDF", "PDF", "مستندات ثابتة التنسيق."},
+            {"OFFICE", "أوفيس", "ملفات Word وExcel وPowerPoint."},
             {"HTML", "ملفات HTML", "صفحات ويب أو برامج صغيرة تفتح في المتصفح."},
             {"MHT", "صفحات محفوظة MHT", "صفحات من الإنترنت حفظتها من كروم لقراءتها دون اتصال."},
             {"TXT", "ملفات نصية TXT وMD", "ملاحظات ونصوص بسيطة. وملفات MD مثل README تشرح البرامج والمشاريع."},
@@ -62,6 +61,10 @@ public class MainActivity extends Activity {
             {"D3", "مجسمات ثلاثية الأبعاد", "نماذج مثل الطائرات (glb وstl) للعرض أو الطباعة ثلاثية الأبعاد."},
             {"SKILL", "مهارات SKILL", "تعليمات جاهزة تُضاف إلى مساعد ذكي مثل Claude."},
             {"OFD", "ملفات OFD", "مستند ثابت التنسيق يشبه PDF، وأصله صيني."},
+            {"EBOOK", "كتب إلكترونية", "كتب بصيغة epub وmobi."},
+            {"CARD", "جهات ومواعيد", "ملفات vcf لجهات الاتصال، وics للمواعيد."},
+            {"DESIGN", "ملفات تصميم", "ملفات psd وai وcdr."},
+            {"FONT", "خطوط", "ملفات ttf وotf."},
             {"OTHER", "ملفات أخرى", "أنواع غير معروفة أو بلا امتداد. اضغط الملف لتختار تطبيقًا يفتحه."}};
 
     private static String about(String type) {
@@ -70,7 +73,9 @@ public class MainActivity extends Activity {
     }
 
     private final Map<String, Integer> counts = new HashMap<>();
-    private int leftovers;                         // عدد المخلفات لصفحة المزيد
+    private int leftovers, emptyFolders;           // أعداد لصفحة المزيد
+    private String office = "";                    // فرز أوفيس: "" الكل، أو DOC أو XLS أو PPT
+    private static final String[][] OFFICE = {{"", "الكل"}, {"DOC", "Word"}, {"XLS", "Excel"}, {"PPT", "PowerPoint"}};
     private final Map<String, String> inside = new HashMap<>();   // ملخص محتوى كل ZIP
 
     private static boolean isZip(File f) { return f.getName().toLowerCase(Locale.ROOT).endsWith(".zip"); }
@@ -240,8 +245,8 @@ public class MainActivity extends Activity {
             overridePendingTransition(0, 0);
             return;
         }
-        if (next.equals("LEFT")) {
-            startActivity(new Intent(this, LeftoversActivity.class));
+        if (next.equals("LEFT") || next.equals("EMPTY")) {
+            startActivity(new Intent(this, LeftoversActivity.class).putExtra("folders", next.equals("EMPTY")));
             return;
         }
         if (!next.equals(tab)) history.push(tab);
@@ -334,9 +339,11 @@ public class MainActivity extends Activity {
                 try { getPackageManager().getPackageInfo(name, 0); return true; }
                 catch (PackageManager.NameNotFoundException no) { return false; }
             }).count();
+            int hollow = Leftovers.emptyFolders(root).size() + (card == null ? 0 : Leftovers.emptyFolders(card).size());
             runOnUiThread(() -> {
                 if (fromCard != onCard) { busy = false; scan(); return; }
                 leftovers = left;
+                emptyFolders = hollow;
                 all = files; found.clear(); scanned = true; busy = false;
                 selected.clear();
                 Ui.count(archiveBar);
@@ -359,9 +366,12 @@ public class MainActivity extends Activity {
 
     private List<Core.Item> ofType(String type) {
         List<Core.Item> out = new ArrayList<>();
-        for (Core.Item i : all)
-            if (Core.type(i.file.getName()).equals(type))
-                out.add(i);
+        for (Core.Item i : all) {
+            String kind = Core.type(i.file.getName());
+            if (type.equals("OFFICE") ? (office.isEmpty()
+                    ? kind.equals("DOC") || kind.equals("XLS") || kind.equals("PPT") : kind.equals(office))
+                    : kind.equals(type)) out.add(i);
+        }
         return out;
     }
 
@@ -375,6 +385,7 @@ public class MainActivity extends Activity {
     private String name(String type) {
         if (type.equals("IMG")) return "الصور";
         if (type.equals("VID")) return "الفيديو";
+        if (type.equals("AUDIO")) return "الصوتيات";
         if (type.equals("MORE")) return "المزيد";
         for (String[] m : MORE) if (m[0].equals(type)) return m[1];
         return type;
@@ -389,9 +400,9 @@ public class MainActivity extends Activity {
         update.setVisibility(tab.equals("VID") ? View.VISIBLE : View.GONE);
         refreshButton.page(tab.equals("MORE") ? "أخرى" : name(tab), tab.equals("VID") ? R.drawable.nav_vid
                 : tab.equals("IMG") ? R.drawable.nav_img : tab.equals("PDF") ? R.drawable.nav_pdf
-                : R.drawable.sync);
+                : tab.equals("AUDIO") ? R.drawable.nav_audio : R.drawable.sync);
         archiveBar.setVisibility(tab.equals("MORE") ? View.VISIBLE : View.GONE);
-        boolean section = tab.equals("VID") || tab.equals("IMG") || tab.equals("PDF");
+        boolean section = tab.equals("VID") || tab.equals("IMG") || tab.equals("AUDIO");
         navHolder.removeAllViews();
         navHolder.addView(Ui.nav(this, section ? tab : "MORE", this::go), new LinearLayout.LayoutParams(-1, -2));
 
@@ -402,8 +413,20 @@ public class MainActivity extends Activity {
             filters.addView(hint);
         }
         if (!tab.equals("MORE")) {
-            filters.addView(Ui.segment(this, tab.equals("IMG") ? "كل الصور" : tab.equals("VID") ? "كل الفيديو" : "كل الملفات", "المكررة", dups,
+            filters.addView(Ui.segment(this, tab.equals("IMG") ? "كل الصور" : tab.equals("VID") ? "كل الفيديو" : tab.equals("AUDIO") ? "كل الصوتيات" : "كل الملفات", "المكررة", dups,
                         on -> { dups = on; selected.clear(); show(); }));
+            if (tab.equals("OFFICE")) {
+                LinearLayout sorts = new LinearLayout(this);
+                sorts.setPadding(dp(8), 0, dp(8), 0);
+                for (String[] kind : OFFICE)
+                    sorts.addView(Ui.chip(this, kind[1], office.equals(kind[0]), () -> {
+                        office = kind[0];
+                        found.remove("OFFICE");
+                        selected.clear();
+                        show();
+                    }));
+                filters.addView(sorts);
+            }
             LinearLayout chips = new LinearLayout(this);
             chips.setGravity(Gravity.CENTER_VERTICAL);
             chips.setPadding(dp(8), 0, dp(8), 0);
@@ -450,9 +473,11 @@ public class MainActivity extends Activity {
         if (tab.equals("MORE")) {
             counts.clear();
             for (Core.Item i : all) counts.merge(Core.type(i.file.getName()), 1, Integer::sum);
-            for (String[] m : MORE)
-                if (m[0].equals("LEFT") || counts.containsKey(m[0])) rows.add(m);
-            if (leftovers > 0) counts.put("LEFT", leftovers);
+            Collections.addAll(rows, MORE);   // كلها ثابتة، ولو كانت 0
+            counts.put("OFFICE", counts.getOrDefault("DOC", 0) + counts.getOrDefault("XLS", 0)
+                    + counts.getOrDefault("PPT", 0));
+            counts.put("LEFT", leftovers);
+            counts.put("EMPTY", emptyFolders);
         } else if (dups) {
             List<List<Core.Item>> groups = found.get(tab);
             if (groups == null) {
@@ -625,7 +650,8 @@ public class MainActivity extends Activity {
         ClipData clip = ClipData.newRawUri("", uris.get(0));
         for (int k = 1; k < uris.size(); k++) clip.addItem(new ClipData.Item(uris.get(k)));
         Intent send = new Intent(Intent.ACTION_SEND_MULTIPLE)
-                .setType(tab.equals("IMG") ? "image/*" : tab.equals("VID") ? "video/*" : "*/*")
+                .setType(tab.equals("IMG") ? "image/*" : tab.equals("VID") ? "video/*"
+                        : tab.equals("AUDIO") ? "audio/*" : "*/*")
                 .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         send.setClipData(clip);
@@ -869,7 +895,7 @@ public class MainActivity extends Activity {
         private View section(String[] m, TextView t) {
             if (t == null) t = text("", 18);
             t.setPadding(dp(20), dp(12), dp(20), dp(12));
-            String head = m[1] + (counts.containsKey(m[0]) ? "  (" + counts.get(m[0]) + ")" : "");
+            String head = m[1] + "  (" + counts.getOrDefault(m[0], 0) + ")";
             SpannableString both = new SpannableString(head + "\n" + m[2]);
             t.setCompoundDrawablesRelativeWithIntrinsicBounds(badge(String.valueOf(rows.indexOf(m) + 1)), null, null, null);
             t.setCompoundDrawablePadding(dp(12));
@@ -1025,7 +1051,10 @@ public class MainActivity extends Activity {
                 where = bin.getString(name, where);
                 name = name.replaceFirst("^\\d+__", "");
             }
-            String details = name + "\n" + size(item.size) + "\n" + (card != null && where.startsWith(card.getPath())
+            String kind = "";
+            if (tab.equals("OFFICE"))
+                for (String[] k : OFFICE) if (k[0].equals(Core.type(name))) kind = k[1] + " • ";
+            String details = name + "\n" + kind + size(item.size) + "\n" + (card != null && where.startsWith(card.getPath())
                     ? where.replace(card.getPath(), "الذاكرة") : where.replace(root.getPath(), "الجهاز"));
             if (!mark(item).isEmpty()) details = mark(item) + "\n" + details;
             TextView label = (TextView) line.getChildAt(2);

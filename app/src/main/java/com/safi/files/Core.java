@@ -22,16 +22,20 @@ final class Core {
         if (dot < 0) return "OTHER";
         String e = name.substring(dot + 1).toLowerCase(Locale.ROOT);
         switch (e) {
-            case "jpg": case "jpeg": case "png": case "gif": case "webp": case "bmp": case "heic": return "IMG";
-            case "mp4": case "mkv": case "mov": case "avi": case "3gp": case "webm": case "m4v": return "VID";
+            case "jpg": case "jpeg": case "png": case "gif": case "webp": case "bmp": case "heic": case "tif": case "tiff": case "avif": case "jfif": case "ico": return "IMG";
+            case "mp4": case "mkv": case "mov": case "avi": case "3gp": case "webm": case "m4v": case "wmv": case "flv": case "mpg": case "mpeg": return "VID";
             case "pdf": return "PDF";
-            case "doc": case "docx": return "DOC";
-            case "xls": case "xlsx": case "csv": return "XLS";
-            case "ppt": case "pptx": return "PPT";
+            case "doc": case "docx": case "rtf": case "odt": case "dotx": case "docm": return "DOC";
+            case "xls": case "xlsx": case "csv": case "ods": case "tsv": case "xlsm": return "XLS";
+            case "ppt": case "pptx": case "odp": case "ppsx": case "pptm": return "PPT";
+            case "epub": case "mobi": case "azw3": return "EBOOK";
+            case "vcf": case "ics": return "CARD";
+            case "psd": case "ai": case "cdr": return "DESIGN";
+            case "ttf": case "otf": return "FONT";
             case "html": case "htm": return "HTML";
             case "txt": case "md": return "TXT";
             case "ofd": return "OFD";
-            case "mp3": case "m4a": case "wav": case "ogg": case "opus": case "aac": case "amr": case "flac": return "AUDIO";
+            case "mp3": case "m4a": case "wav": case "ogg": case "opus": case "aac": case "amr": case "flac": case "wma": case "mid": case "midi": case "m4b": return "AUDIO";
             case "zip": case "rar": case "7z": case "tar": case "gz": return "ZIP";
             case "apk": case "apks": case "xapk": return "APK";
             case "mht": case "mhtml": return "MHT";

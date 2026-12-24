@@ -252,12 +252,8 @@ public class ArchiveActivity extends Activity {
         return Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
     }
 
-    private void export() {
-        new AlertDialog.Builder(this).setTitle("تصدير")
-                .setItems(new String[]{"حفظ في الملفات (التنزيلات)", "مشاركة: تليجرام، واتساب، أو غيرهما"},
-                        (d, which) -> prepare(which == 1))
-                .show();
-    }
+    /** يحفظ نسخة في التنزيلات، ثم يفتح شاشة المشاركة مباشرة. */
+    private void export() { prepare(true); }
 
     /** يحفظ الملف في التنزيلات دائمًا، ثم يشاركه إن طلبت. */
     private void prepare(boolean share) {
@@ -399,7 +395,7 @@ public class ArchiveActivity extends Activity {
     private void pick() {
         if (busy) return;
         if (!allowed()) { askPermission(); return; }
-        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+        startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 4);
     }
 
