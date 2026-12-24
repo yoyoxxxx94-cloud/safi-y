@@ -295,27 +295,134 @@ public class MainActivity extends Activity {
         show();
     }
 
-    /** اختيار ما يظهر في أماكن الأسفل الأربعة. */
+    /** الأيقونات الأربع بالعرض كما في الأسفل. اضغط إحداها لتغييرها. */
     private void preferences() {
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        LinearLayout sheet = sheet("أيقونات الأسفل", "اضغط الأيقونة التي تريد تغييرها");
         List<String> slots = NavPrefs.slots(this);
-        String[] places = new String[4];
-        for (int k = 0; k < 4; k++) places[k] = "المكان " + (k + 1) + ": " + NavPrefs.label(slots.get(k));
-        new AlertDialog.Builder(this).setTitle("اضغط المكان لتغييره")
-                .setItems(places, (d, slot) -> replace(slot))
-                .setNeutralButton("الترتيب الأصلي", (d, w) -> { NavPrefs.reset(this); show(); })
-                .setPositiveButton("تم", null).show();
+        LinearLayout line = new LinearLayout(this);
+        for (int k = 0; k < 4; k++) {
+            int slot = k;
+            line.addView(tile(slots.get(k), String.valueOf(k + 1), 0, () -> {
+                dialog.dismiss();
+                replace(slot);
+            }));
+        }
+        sheet.addView(line);
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setPadding(0, dp(12), 0, 0);
+        buttons.addView(pill("تم", true, dialog::dismiss));
+        buttons.addView(pill("الترتيب الأصلي", false, () -> {
+            NavPrefs.reset(this);
+            dialog.dismiss();
+            show();
+            preferences();
+        }));
+        sheet.addView(buttons);
+        open(dialog, sheet);
     }
 
+    /** كل الأقسام مربعات برسماتها. المحدد بإطار، وما في الأسفل باهت. */
     private void replace(int slot) {
-        String[] names = new String[NavPrefs.ALL.length];
-        for (int k = 0; k < names.length; k++) names[k] = NavPrefs.ALL[k][1];
-        new AlertDialog.Builder(this).setTitle("ضع في المكان " + (slot + 1))
-                .setItems(names, (d, k) -> {
-                    NavPrefs.put(this, slot, NavPrefs.ALL[k][0]);
-                    show();
-                    preferences();
-                })
-                .setNegativeButton("إلغاء", null).show();
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        List<String> slots = NavPrefs.slots(this);
+        LinearLayout sheet = sheet("ضع في المكان " + (slot + 1), "المحددة الآن: " + NavPrefs.label(slots.get(slot)));
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout line = null;
+        for (int k = 0; k < NavPrefs.ALL.length; k++) {
+            if (k % 4 == 0) grid.addView(line = new LinearLayout(this));
+            String key = NavPrefs.ALL[k][0];
+            int look = key.equals(slots.get(slot)) ? 1 : slots.contains(key) ? 2 : 0;
+            line.addView(tile(key, "", look, () -> {
+                NavPrefs.put(this, slot, key);
+                dialog.dismiss();
+                show();
+                preferences();
+            }));
+        }
+        for (int k = NavPrefs.ALL.length; k % 4 != 0; k++)
+            line.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(grid);
+        sheet.addView(scroll, new LinearLayout.LayoutParams(-1,
+                getResources().getDisplayMetrics().heightPixels * 3 / 5));
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setPadding(0, dp(12), 0, 0);
+        buttons.addView(pill("رجوع", false, () -> { dialog.dismiss(); preferences(); }));
+        sheet.addView(buttons);
+        open(dialog, sheet);
+    }
+
+    private LinearLayout sheet(String title, String note) {
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        sheet.setBackground(Ui.box(sheet, 0xFFEDF4FC, 24, 0));
+        sheet.setPadding(dp(10), dp(12), dp(10), dp(14));
+        TextView head = text(title, 18);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        head.setGravity(Gravity.CENTER);
+        head.setPadding(0, 0, 0, 0);
+        sheet.addView(head);
+        TextView under = text(note, 13);
+        under.setTextColor(Color.GRAY);
+        under.setGravity(Gravity.CENTER);
+        sheet.addView(under);
+        return sheet;
+    }
+
+    /** look: 0 عادي، 1 المحدد، 2 موجود في الأسفل. */
+    private View tile(String key, String number, int look, Runnable click) {
+        int ink = look == 2 ? Color.rgb(138, 147, 166) : Ui.BLUE;
+        FrameLayout box = new FrameLayout(this);
+        box.setBackground(Ui.box(box, look == 1 ? 0xFFE5EEFA : look == 2 ? 0xFFEEF1F6 : Color.WHITE,
+                16, look == 1 ? Ui.BLUE : 0));
+        TextView t = text(NavPrefs.label(key), 12);
+        t.setSingleLine(true);
+        t.setGravity(Gravity.CENTER);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(ink);
+        t.setPadding(0, dp(12), 0, dp(10));
+        t.setCompoundDrawablesWithIntrinsicBounds(0, icon(key), 0, 0);
+        t.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(ink));
+        t.setCompoundDrawablePadding(dp(4));
+        box.addView(t, new FrameLayout.LayoutParams(-1, -2));
+        if (!number.isEmpty()) {
+            TextView n = text(number, 11);
+            n.setTextColor(Color.GRAY);
+            n.setPadding(dp(8), dp(2), dp(8), 0);
+            box.addView(n, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+        }
+        box.setOnClickListener(v -> click.run());
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        p.setMargins(dp(3), dp(3), dp(3), dp(3));
+        box.setLayoutParams(p);
+        return box;
+    }
+
+    private TextView pill(String label, boolean full, Runnable click) {
+        TextView t = text(label, 14);
+        t.setGravity(Gravity.CENTER);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        Ui.mark(t, false);
+        if (full) {
+            t.setTextColor(Color.WHITE);
+            t.setBackground(Ui.fade(t, Ui.SKY, android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, 20));
+        }
+        t.setOnClickListener(v -> click.run());
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+        p.setMargins(dp(3), 0, dp(3), 0);
+        t.setLayoutParams(p);
+        return t;
+    }
+
+    private void open(android.app.Dialog dialog, LinearLayout sheet) {
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dialog.setContentView(sheet);
+        dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        dialog.show();
+        dialog.getWindow().setLayout(getResources().getDisplayMetrics().widthPixels - dp(24), -2);
     }
 
     /** بطاقات «المزيد»: ما ليس في الأسفل، ثم «تفضيلات». */
