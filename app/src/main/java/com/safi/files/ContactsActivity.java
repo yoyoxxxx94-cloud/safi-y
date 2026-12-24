@@ -61,6 +61,7 @@ public class ContactsActivity extends Activity {
         page.addView(top);
         page.setPadding(0, pad, 0, 0);
         LinearLayout updates = Updater.bar(this, "الأرقام", R.drawable.nav_num, done -> {
+            dups = false;
             reload();
             ArchiveActivity.changed = true;   // صفحات الملفات تُفحص عند العودة
             done.run();

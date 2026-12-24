@@ -504,6 +504,11 @@ public class MainActivity extends Activity {
 
     private void refreshAll(Runnable done) {
         waiting.add(done);
+        if (dups) {   // التحديث يفصل «المكررة»
+            dups = false;
+            selected.clear();
+            show();
+        }
         if (allowed() && busy) return;
         scan();
         if (!busy) finishWaiting();
