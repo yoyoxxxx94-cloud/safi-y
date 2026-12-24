@@ -237,6 +237,7 @@ public class ArchiveActivity extends Activity {
         opened = kind;
         selected.clear();
         refresh();
+        if (kind != null) list.setSelection(rows.indexOf(kind));   // عنوان المفتوح إلى الأعلى
     }
 
     private void fill(LinearLayout bar) {
