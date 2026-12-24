@@ -86,9 +86,6 @@ final class Ui {
                 dp(row, 10), dp(row, 4), dp(row, 10), dp(row, 4)));
         row.setPadding(dp(row, 18), dp(row, 12), dp(row, 18), dp(row, 12));
     }
-    private static final String[][] NAV = {{"VID", "الفيديو"}, {"IMG", "الصور"}, {"AUDIO", "الصوتيات"}, {"NUM", "الأرقام"}, {"MORE", "المزيد"}};
-    private static final int[] ICONS = {R.drawable.nav_vid, R.drawable.nav_img, R.drawable.nav_audio, R.drawable.nav_num, R.drawable.nav_more};
-
     static final String ZERO = "0 بايت • فارغ";
 
     /** يلوّن «0 بايت» بالأحمر. */
@@ -203,15 +200,19 @@ final class Ui {
         bar.setBackground(white);
         bar.setElevation(dp(bar, 8));
         bar.setPadding(0, dp(bar, 8), 0, dp(bar, 10));
-        for (int k = 0; k < NAV.length; k++) {
-            String key = NAV[k][0];
-            boolean on = key.equals(current);
-            TextView t = text(a, NAV[k][1], 14);
+        java.util.List<String> keys = NavPrefs.slots(a);
+        boolean elsewhere = !keys.contains(current);   // صفحة ليست في الأسفل: «المزيد»
+        keys.add("MORE");
+        for (String key : keys) {
+            boolean on = key.equals(current) || elsewhere && key.equals("MORE");
+            TextView t = text(a, NavPrefs.label(key), 14);
+            t.setSingleLine(true);
             t.setGravity(Gravity.CENTER);
             int color = on ? BLUE : MUTED;
             t.setTextColor(color);
             if (on) t.setTypeface(Typeface.DEFAULT_BOLD);
-            t.setCompoundDrawablesWithIntrinsicBounds(0, ICONS[k], 0, 0);
+            t.setCompoundDrawablesWithIntrinsicBounds(0,
+                    key.equals("MORE") ? R.drawable.nav_more : MainActivity.icon(key), 0, 0);
             t.setCompoundDrawableTintList(ColorStateList.valueOf(color));
             t.setPadding(0, 0, 0, 0);
             t.setOnClickListener(v -> go.accept(key));

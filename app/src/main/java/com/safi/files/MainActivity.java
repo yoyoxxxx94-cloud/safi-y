@@ -44,6 +44,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
+    /** تظهر في «المزيد» حين تُخرج من الأسفل. */
+    private static final String[][] MAIN = {
+            {"VID", "الفيديو", "كل مقاطع الفيديو."}, {"IMG", "الصور", "كل الصور عدا لقطات الشاشة."},
+            {"AUDIO", "الصوتيات", "الأغاني والتسجيلات."}, {"NUM", "الأرقام", "جهات الاتصال والمكرر منها."}};
+    private static final String[] PREFS = {"PREFS", "تفضيلات", "اختر الأيقونات الأربع التي تظهر في الأسفل."};
+
     /** أقسام «المزيد»: الرمز، الاسم، شرح مبسط. */
     private static final String[][] MORE = {
             {"LEFT", "المخلفات", "مجلدات فارغة وملفات تثبيت ومؤقتة، وبقايا قد تكون لتطبيقات محذوفة."},
@@ -76,6 +82,7 @@ public class MainActivity extends Activity {
             case "VID": return R.drawable.nav_vid;
             case "AUDIO": return R.drawable.nav_audio;
             case "NUM": return R.drawable.nav_num;
+            case "PREFS": return R.drawable.cat_prefs;
             case "DOC": case "XLS": case "PPT": return R.drawable.cat_office;
             case "LEFT": return R.drawable.cat_left;
             case "EMPTY": return R.drawable.cat_empty;
@@ -183,7 +190,12 @@ public class MainActivity extends Activity {
             openedAt.clear();
         }
         String asked = getIntent().getStringExtra("page");
-        if (asked != null) tab = asked;
+        List<String> slots = NavPrefs.slots(this);
+        tab = "MORE";
+        for (String key : slots)
+            if (!outside(key)) { tab = key; break; }
+        if (asked != null && !outside(asked)) tab = asked;
+        else if (asked != null) tab = "MORE";
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -250,6 +262,7 @@ public class MainActivity extends Activity {
         page.addView(navHolder);
         setContentView(page);
         show();
+        if (b == null && asked != null && outside(asked)) go(asked);
     }
 
     @Override protected void onNewIntent(Intent i) {
@@ -258,7 +271,13 @@ public class MainActivity extends Activity {
         if (asked != null) go(asked);
     }
 
+    /** أقسام تفتح في صفحة مستقلة. */
+    private static boolean outside(String key) {
+        return key.equals("NUM") || key.equals("LEFT") || key.equals("EMPTY");
+    }
+
     private void go(String next) {
+        if (next.equals("PREFS")) { preferences(); return; }
         if (next.equals("NUM")) {
             startActivity(new Intent(this, ContactsActivity.class));
             overridePendingTransition(0, 0);
@@ -274,6 +293,50 @@ public class MainActivity extends Activity {
         picking = false;
         selected.clear();
         show();
+    }
+
+    /** اختيار ما يظهر في أماكن الأسفل الأربعة. */
+    private void preferences() {
+        List<String> slots = NavPrefs.slots(this);
+        String[] places = new String[4];
+        for (int k = 0; k < 4; k++) places[k] = "المكان " + (k + 1) + ": " + NavPrefs.label(slots.get(k));
+        new AlertDialog.Builder(this).setTitle("اضغط المكان لتغييره")
+                .setItems(places, (d, slot) -> replace(slot))
+                .setNeutralButton("الترتيب الأصلي", (d, w) -> { NavPrefs.reset(this); show(); })
+                .setPositiveButton("تم", null).show();
+    }
+
+    private void replace(int slot) {
+        String[] names = new String[NavPrefs.ALL.length];
+        for (int k = 0; k < names.length; k++) names[k] = NavPrefs.ALL[k][1];
+        new AlertDialog.Builder(this).setTitle("ضع في المكان " + (slot + 1))
+                .setItems(names, (d, k) -> {
+                    NavPrefs.put(this, slot, NavPrefs.ALL[k][0]);
+                    show();
+                    preferences();
+                })
+                .setNegativeButton("إلغاء", null).show();
+    }
+
+    /** بطاقات «المزيد»: ما ليس في الأسفل، ثم «تفضيلات». */
+    private List<String[]> moreRows() {
+        List<String> slots = NavPrefs.slots(this);
+        List<String[]> out = new ArrayList<>();
+        for (String[] m : MAIN) if (!slots.contains(m[0])) out.add(m);
+        for (String[] m : MORE) if (!slots.contains(m[0])) out.add(m);
+        out.add(PREFS);
+        return out;
+    }
+
+    private int contacts() {
+        if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) return -1;
+        try (android.database.Cursor c = getContentResolver().query(
+                android.provider.ContactsContract.Contacts.CONTENT_URI,
+                new String[]{android.provider.ContactsContract.Contacts._ID},
+                android.provider.ContactsContract.Contacts.HAS_PHONE_NUMBER + "=1", null, null)) {
+            return c == null ? -1 : c.getCount();
+        } catch (Exception e) { return -1; }
     }
 
     /** زر رجوع الجوال: يلغي التحديد أولًا، ثم يعود صفحة صفحة، ثم يخرج. */
@@ -406,6 +469,7 @@ public class MainActivity extends Activity {
         if (type.equals("VID")) return "الفيديو";
         if (type.equals("AUDIO")) return "الصوتيات";
         if (type.equals("MORE")) return "المزيد";
+        if (type.equals("NUM")) return "الأرقام";
         for (String[] m : MORE) if (m[0].equals(type)) return m[1];
         return type;
     }
@@ -425,13 +489,10 @@ public class MainActivity extends Activity {
         dupButton.setVisibility(tab.equals("MORE") ? View.GONE : View.VISIBLE);
         Ui.mark(dupButton, dups);
         update.setVisibility(tab.equals("VID") ? View.VISIBLE : View.GONE);
-        refreshButton.page(tab.equals("MORE") ? "أخرى" : name(tab), tab.equals("VID") ? R.drawable.nav_vid
-                : tab.equals("IMG") ? R.drawable.nav_img : tab.equals("PDF") ? R.drawable.nav_pdf
-                : tab.equals("AUDIO") ? R.drawable.nav_audio : tab.equals("SHOT") ? R.drawable.nav_shot : R.drawable.sync);
+        refreshButton.page(tab.equals("MORE") ? "أخرى" : name(tab), tab.equals("MORE") ? R.drawable.sync : icon(tab));
         archiveButton.setVisibility(tab.equals("MORE") ? View.VISIBLE : View.GONE);
-        boolean section = tab.equals("VID") || tab.equals("IMG") || tab.equals("AUDIO");
         navHolder.removeAllViews();
-        navHolder.addView(Ui.nav(this, section ? tab : "MORE", this::go), new LinearLayout.LayoutParams(-1, -2));
+        navHolder.addView(Ui.nav(this, tab, this::go), new LinearLayout.LayoutParams(-1, -2));
 
         filters.removeAllViews();
         if (about(tab) != null) {
@@ -498,7 +559,9 @@ public class MainActivity extends Activity {
         if (tab.equals("MORE")) {
             counts.clear();
             for (Core.Item i : all) counts.merge(Core.kind(i.file), 1, Integer::sum);
-            Collections.addAll(rows, MORE);   // كلها ثابتة، ولو كانت 0
+            int people = contacts();
+            if (people >= 0) counts.put("NUM", people);
+            rows.addAll(moreRows());   // كلها ثابتة، ولو كانت 0
             counts.put("OFFICE", counts.getOrDefault("DOC", 0) + counts.getOrDefault("XLS", 0)
                     + counts.getOrDefault("PPT", 0));
             counts.put("LEFT", leftovers);
@@ -926,7 +989,8 @@ public class MainActivity extends Activity {
                 t = text("", 18);
                 Ui.card(t);
             }
-            String head = m[1] + "  (" + counts.getOrDefault(m[0], 0) + ")";
+            boolean uncounted = m[0].equals("PREFS") || m[0].equals("NUM") && !counts.containsKey("NUM");
+            String head = uncounted ? m[1] : m[1] + "  (" + counts.getOrDefault(m[0], 0) + ")";
             SpannableString both = new SpannableString(head + "\n" + m[2]);
             t.setCompoundDrawablesRelativeWithIntrinsicBounds(badge(String.valueOf(rows.indexOf(m) + 1), m[0]), null, null, null);
             t.setCompoundDrawablePadding(dp(12));
