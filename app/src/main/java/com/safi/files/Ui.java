@@ -137,6 +137,16 @@ final class Ui {
         box.setLayoutParams(new android.widget.FrameLayout.LayoutParams(touch, touch, Gravity.TOP | Gravity.RIGHT));
     }
 
+    /** نافذة الاسم: يظهر مظللًا كله ومعه لوحة المفاتيح، ولمسه يظلله من جديد. */
+    static void askName(android.app.AlertDialog dialog, android.widget.EditText input) {
+        input.setSelectAllOnFocus(true);
+        input.setOnClickListener(v -> input.selectAll());
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        dialog.show();
+        input.requestFocus();
+        input.selectAll();
+    }
+
     static TextView chip(Activity a, String s, boolean on, Runnable click) {
         TextView t = text(a, s, 14);
         t.setGravity(Gravity.CENTER);

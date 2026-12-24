@@ -924,7 +924,7 @@ public class MainActivity extends Activity {
         String ext = dot > 0 ? name.substring(dot) : "";
         EditText input = new EditText(this);
         input.setText(dot > 0 ? name.substring(0, dot) : name);
-        new AlertDialog.Builder(this).setTitle("الاسم الجديد").setView(input)
+        AlertDialog ask = new AlertDialog.Builder(this).setTitle("الاسم الجديد").setView(input)
                 .setPositiveButton("حفظ", (d, w) -> {
                     String s = input.getText().toString().trim();
                     File to = new File(from.getParentFile(), s + ext);
@@ -937,7 +937,8 @@ public class MainActivity extends Activity {
                     selected.clear();
                     scan();
                 })
-                .setNegativeButton("إلغاء", null).show();
+                .setNegativeButton("إلغاء", null).create();
+        Ui.askName(ask, input);
     }
 
     private void rescan(File f) {

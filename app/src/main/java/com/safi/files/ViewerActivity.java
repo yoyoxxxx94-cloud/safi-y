@@ -260,7 +260,7 @@ public class ViewerActivity extends Activity {
         String ext = dot > 0 ? old.substring(dot) : "";
         EditText input = new EditText(this);
         input.setText(dot > 0 ? old.substring(0, dot) : old);
-        new AlertDialog.Builder(this).setTitle("الاسم الجديد").setView(input)
+        AlertDialog ask = new AlertDialog.Builder(this).setTitle("الاسم الجديد").setView(input)
                 .setPositiveButton("حفظ", (d, w) -> {
                     String s = input.getText().toString().trim();
                     File to = new File(file.getParentFile(), s + ext);
@@ -272,7 +272,8 @@ public class ViewerActivity extends Activity {
                     file = to;
                     recreate();
                 })
-                .setNegativeButton("إلغاء", null).show();
+                .setNegativeButton("إلغاء", null).create();
+        Ui.askName(ask, input);
     }
 
     private void delete() {
