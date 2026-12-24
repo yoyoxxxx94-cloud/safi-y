@@ -26,6 +26,7 @@ public class LeftoversActivity extends Activity {
     private Button remove;
     private CheckBox pick;
     private TextView byEmpty, byDay, status;
+    private Runnable finished;   // يُستدعى بعد إعادة الفحص
     private boolean daily, busy, folders;   // folders = قسم «المجلدات الفارغة»
     private Leftovers.Found found = new Leftovers.Found();
     private final Set<File> selected = new LinkedHashSet<>();
@@ -47,10 +48,13 @@ public class LeftoversActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         Ui.paper(this, page);
-        TextView title = Ui.text(this, folders ? "المجلدات الفارغة" : "المخلفات", 24);
-        Ui.gradientText(title);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        page.addView(title);
+        // لا عنوان: زر التحديث يحمل اسم الصفحة
+        LinearLayout updates = Updater.bar(this, folders ? "المجلدات الفارغة" : "المخلفات", R.drawable.sync, done -> {
+            finished = done;
+            if (!busy) search();
+        });
+        ((LinearLayout.LayoutParams) updates.getLayoutParams()).topMargin = Ui.dp(updates, 8);
+        page.addView(updates);
 
         LinearLayout tools = new LinearLayout(this);
         tools.setGravity(Gravity.CENTER_VERTICAL);
@@ -115,6 +119,8 @@ public class LeftoversActivity extends Activity {
                 empties.clear();
                 empties.addAll(found.empty);
                 show();
+                if (finished != null) finished.run();
+                finished = null;
             });
         }).start();
     }

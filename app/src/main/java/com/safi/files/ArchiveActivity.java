@@ -66,6 +66,7 @@ public class ArchiveActivity extends Activity {
         TextView title = Ui.text(this, "الأرشيف", 24);
         Ui.gradientText(title);
         title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setVisibility(View.INVISIBLE);   // زر التحديث يحمل الاسم
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         top.addView(Ui.chip(this, "استيراد", false, this::pick));
         page.addView(top);

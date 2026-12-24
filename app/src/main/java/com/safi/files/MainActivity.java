@@ -113,7 +113,6 @@ public class MainActivity extends Activity {
     private static final Map<String, Long> openedAt = new HashMap<>();
     private List<Core.Item> all = new ArrayList<>();
     private final Map<String, List<List<Core.Item>>> found = new HashMap<>();   // المكرر لكل نوع
-    private static final int IMAGE_COLUMNS = 4;
     /** صف في القائمة: Core.Item، أو Header، أو Core.Item[] لصف من الشبكة، أو String[] لقسم. */
     private final List<Object> rows = new ArrayList<>();
     private final List<Core.Item> visible = new ArrayList<>();
@@ -121,7 +120,6 @@ public class MainActivity extends Activity {
     private final Deque<String> history = new ArrayDeque<>();
     private String tab = "VID";
     private int order;                             // 0 الأحدث، 1 الأقدم، 2 الأصغر، 3 الأكبر
-    private int columns;                           // أعمدة PDF
     private boolean dups, busy, scanned;
     private boolean picking, weekly;               // مربع «تحديد»، ويوم أو أسبوع
     private File card;                             // بطاقة الذاكرة إن وُجدت
@@ -146,7 +144,6 @@ public class MainActivity extends Activity {
             opened.clear();
             openedAt.clear();
         }
-        columns = view.getInt("columns", 3);
         String asked = getIntent().getStringExtra("page");
         if (asked != null) tab = asked;
 
@@ -377,9 +374,9 @@ public class MainActivity extends Activity {
     /** يعيد بناء العنوان والمرشحات والقائمة. */
     private void show() {
         title.setText(name(tab));
-        // العنوان في الأقسام الفرعية فقط: الأيقونة السفلية تدل على الباقي
-        top.setVisibility(about(tab) != null ? View.VISIBLE : View.GONE);
-        ((View) top.getParent()).setPadding(0, about(tab) != null ? 0 : dp(8), 0, 0);
+        // لا عنوان: زر التحديث يحمل اسم الصفحة وأيقونتها
+        top.setVisibility(View.GONE);
+        ((View) top.getParent()).setPadding(0, dp(8), 0, 0);
         update.setVisibility(tab.equals("VID") ? View.VISIBLE : View.GONE);
         refreshButton.page(tab.equals("MORE") ? "أخرى" : name(tab), tab.equals("VID") ? R.drawable.nav_vid
                 : tab.equals("IMG") ? R.drawable.nav_img : tab.equals("PDF") ? R.drawable.nav_pdf
@@ -424,12 +421,11 @@ public class MainActivity extends Activity {
                 p.setMargins(dp(2), dp(4), dp(2), dp(4));
                 chips.addView(chip, p);
             }
-            if (tab.equals("PDF"))   // ضغطة: 2 ثم 3 ثم 4
-                chips.addView(icon(R.drawable.ic_grid, String.valueOf(columns), false, () -> {
-                    columns = columns >= 4 ? 2 : columns + 1;
-                    view.edit().putInt("columns", columns).apply();
-                    show();
-                }));
+            // ضغطة: 1 ثم 2 ثم 3 ثم 4، ولكل صفحة اختيارها
+            chips.addView(icon(R.drawable.ic_grid, String.valueOf(columns()), false, () -> {
+                view.edit().putInt("cols_" + tab, columns() % 4 + 1).apply();
+                show();
+            }));
             if (card != null)
                 chips.addView(icon(R.drawable.ic_sd, "ذاكرة", onCard, () -> {
                     if (busy) return;
@@ -487,13 +483,20 @@ public class MainActivity extends Activity {
         refresh();
     }
 
+    /** عدد الأعمدة في الصفحة الحالية. */
+    private int columns() {
+        int first = tab.equals("IMG") ? 4 : tab.equals("PDF") ? view.getInt("columns", 3) : 1;
+        return view.getInt("cols_" + tab, first);
+    }
+
     private void addRows(List<Core.Item> items) {
-        if (tab.equals("IMG") || tab.equals("PDF")) addGrid(items);   // الفيديو قائمة بمصغرات صغيرة
+        // عمود واحد لما لا صورة له يعني القائمة المفصلة
+        if (columns() > 1 || tab.equals("IMG") || tab.equals("PDF") || tab.equals("VID")) addGrid(items);
         else rows.addAll(items);
     }
 
     private void addGrid(List<Core.Item> items) {
-        int n = tab.equals("PDF") ? columns : IMAGE_COLUMNS;
+        int n = columns();
         for (int k = 0; k < items.size(); k += n)
             rows.add(items.subList(k, Math.min(k + n, items.size())).toArray(new Core.Item[0]));
     }
@@ -905,8 +908,9 @@ public class MainActivity extends Activity {
 
         private View grid(Core.Item[] items, LinearLayout line, int width) {
             if (width <= 0) width = getResources().getDisplayMetrics().widthPixels;
-            boolean doc = tab.equals("PDF");
-            int n = doc ? columns : IMAGE_COLUMNS;
+            boolean video = tab.equals("VID");
+            boolean doc = !video && !tab.equals("IMG");   // ورقة بإطار وتحتها اسمها
+            int n = columns();
             int side = width / n;
             if (line != null && line.getChildCount() != n) line = null;
             if (line == null) {
@@ -954,9 +958,10 @@ public class MainActivity extends Activity {
                 cell.setPadding(gap, gap, gap, gap);
                 FrameLayout frame = (FrameLayout) cell.getChildAt(0);
                 int inner = side - 2 * gap;
-                frame.setLayoutParams(new LinearLayout.LayoutParams(inner, doc ? inner * 4 / 3 : inner));
+                boolean big = n == 1 && !tab.equals("PDF");   // نحو نصف الشاشة
+                frame.setLayoutParams(new LinearLayout.LayoutParams(inner,
+                        big ? getResources().getDisplayMetrics().heightPixels * 2 / 5 : doc ? inner * 4 / 3 : inner));
                 TextView name = (TextView) cell.getChildAt(1);
-                boolean video = tab.equals("VID");
                 name.setLines(doc ? 2 : 1);
                 ImageView image = (ImageView) frame.getChildAt(0);
                 if (k >= items.length) {
@@ -966,15 +971,19 @@ public class MainActivity extends Activity {
                 }
                 Core.Item item = items[k];
                 cell.setVisibility(View.VISIBLE);
-                name.setText(Ui.red(video ? "▶ " + size(item.size) : !doc ? size(item.size)
+                String about = (video ? "▶ " : "") + size(item.size) + (n == 1 ? " • " + item.file.getName() : "");
+                name.setText(Ui.red(!doc ? about
                         : item.size == 0 ? Ui.ZERO + "\n" + item.file.getName() : item.file.getName()));
                 frame.getChildAt(4).setVisibility(
                         !doc && !video && item.file.getName().contains(Shrink.MARK) ? View.VISIBLE : View.GONE);
-                image.setScaleType(doc ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
+                String form = Core.type(item.file.getName());
+                image.setScaleType(!(form.equals("IMG") || form.equals("VID") || form.equals("PDF"))
+                        ? ImageView.ScaleType.CENTER_INSIDE   // أيقونة عامة لا تُمط
+                        : doc || big ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
                 image.setBackground(doc ? Ui.box(image, Color.WHITE, 6, Color.LTGRAY)
                         : Ui.box(image, Color.rgb(225, 225, 225), 0, 0));
                 image.setPadding(doc ? dp(3) : 0, doc ? dp(3) : 0, doc ? dp(3) : 0, doc ? dp(3) : 0);
-                thumbnail(image, item, inner);
+                thumbnail(image, item, Math.min(inner, 720));
                 ImageView seen = (ImageView) frame.getChildAt(3);
                 int count = times(item);
                 seen.setVisibility(count == 0 ? View.GONE : View.VISIBLE);

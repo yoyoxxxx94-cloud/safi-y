@@ -55,6 +55,7 @@ public class ContactsActivity extends Activity {
         title = Ui.text(this, "الأرقام", 24);
         Ui.gradientText(title);
         title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setVisibility(View.INVISIBLE);   // زر التحديث يحمل الاسم
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         top.setVisibility(View.GONE);   // الأيقونة السفلية تكفي
         page.addView(top);
