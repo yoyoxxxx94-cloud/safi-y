@@ -69,8 +69,14 @@ public class MainActivity extends Activity {
             {"FONT", "خطوط", "ملفات ttf وotf."},
             {"OTHER", "ملفات أخرى", "أنواع غير معروفة أو بلا امتداد. اضغط الملف لتختار تطبيقًا يفتحه."}};
 
-    private static int icon(String section) {
+    /** رسمة القسم، في «المزيد» وفي الأرشيف. */
+    static int icon(String section) {
         switch (section) {
+            case "IMG": return R.drawable.nav_img;
+            case "VID": return R.drawable.nav_vid;
+            case "AUDIO": return R.drawable.nav_audio;
+            case "NUM": return R.drawable.nav_num;
+            case "DOC": case "XLS": case "PPT": return R.drawable.cat_office;
             case "LEFT": return R.drawable.cat_left;
             case "EMPTY": return R.drawable.cat_empty;
             case "SHOT": return R.drawable.nav_shot;

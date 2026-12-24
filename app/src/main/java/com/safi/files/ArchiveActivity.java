@@ -639,6 +639,12 @@ public class ArchiveActivity extends Activity {
             arrow.setScaleType(ImageView.ScaleType.CENTER);
             arrow.setBackground(Ui.box(arrow, 0xFFE5EEFA, 17, 0));
             line.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(line, 34), Ui.dp(line, 34)));   // أول عنصر: يمينًا
+            ImageView picture = new ImageView(ArchiveActivity.this);
+            picture.setImageResource(MainActivity.icon(kind));
+            picture.setImageTintList(android.content.res.ColorStateList.valueOf(Ui.BLUE));
+            LinearLayout.LayoutParams after = new LinearLayout.LayoutParams(Ui.dp(line, 26), Ui.dp(line, 26));
+            after.setMarginStart(Ui.dp(line, 8));
+            line.addView(picture, after);
             TextView t = Ui.text(ArchiveActivity.this, label + " (" + files.size() + ") • " + size(files), 17);
             t.setTypeface(Typeface.DEFAULT_BOLD);
             line.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
