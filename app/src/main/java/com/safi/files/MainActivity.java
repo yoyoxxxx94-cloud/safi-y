@@ -927,8 +927,8 @@ public class MainActivity extends Activity {
                     box.setClickable(false);
                     box.setFocusable(false);
                     box.setBackgroundColor(Color.argb(110, 0, 0, 0));
-                    box.setButtonTintList(new ColorStateList(
-                            new int[][]{{android.R.attr.state_checked}, {}}, new int[]{Ui.GREEN, Color.WHITE}));
+                    box.setButtonDrawable(R.drawable.box_tick);   // صح أبيض صريح، بلا صبغ الثيم
+                    box.setButtonTintList(null);
                     box.setMinWidth(0);
                     box.setMinimumWidth(0);
                     box.setMinHeight(0);
