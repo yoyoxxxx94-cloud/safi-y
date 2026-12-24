@@ -548,7 +548,7 @@ public class MainActivity extends Activity {
 
         // في المكرر يُستعمل «حدد النسخ الزائدة» حتى تبقى نسخة
         selectRow.setVisibility(tab.equals("MORE") || dups || visible.isEmpty() ? View.GONE : View.VISIBLE);
-        boolean on = picking || selecting;
+        boolean on = picking;   // تحديد صورة بمفردها لا يفعّل «تحديد» ولا «يوم»
         pick.setChecked(on);
         paintChoice(byDay, on && !weekly);
         paintChoice(byWeek, on && weekly);
@@ -924,11 +924,19 @@ public class MainActivity extends Activity {
                     CheckBox box = new CheckBox(MainActivity.this);
                     box.setClickable(false);
                     box.setFocusable(false);
-                    frame.addView(box, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
+                    box.setBackgroundColor(Color.argb(110, 0, 0, 0));
+                    box.setButtonTintList(new ColorStateList(
+                            new int[][]{{android.R.attr.state_checked}, {}}, new int[]{Ui.GREEN, Color.WHITE}));
+                    box.setMinWidth(0);
+                    box.setMinimumWidth(0);
+                    box.setMinHeight(0);
+                    box.setMinimumHeight(0);
+                    frame.addView(box, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
                     TextView expand = text("⤢", 18);
                     expand.setTextColor(Color.WHITE);
                     expand.setBackgroundColor(Color.argb(110, 0, 0, 0));
-                    expand.setPadding(dp(8), dp(2), dp(8), dp(2));
+                    expand.setGravity(Gravity.CENTER);
+                    expand.setPadding(0, 0, 0, 0);
                     frame.addView(expand, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
                     ImageView seen = new ImageView(MainActivity.this);
                     seen.setBackground(Ui.box(seen, Color.WHITE, 11, 0));
@@ -992,6 +1000,11 @@ public class MainActivity extends Activity {
                 CheckBox box = (CheckBox) frame.getChildAt(1);
                 box.setVisibility(selecting ? View.VISIBLE : View.GONE);
                 box.setChecked(selected.contains(item.file));
+                int corner = dp(n >= 3 ? 28 : 36);   // أصغر في الشبكة الضيقة
+                frame.getChildAt(2).setLayoutParams(new FrameLayout.LayoutParams(corner, corner, Gravity.TOP | Gravity.END));
+                FrameLayout.LayoutParams beside = new FrameLayout.LayoutParams(corner, corner, Gravity.TOP | Gravity.END);
+                beside.setMarginEnd(corner + dp(1));
+                box.setLayoutParams(beside);
                 frame.getChildAt(2).setVisibility(selecting ? View.VISIBLE : View.GONE);
                 frame.getChildAt(2).setOnClickListener(v -> preview(item));
                 cell.setOnClickListener(v -> {
