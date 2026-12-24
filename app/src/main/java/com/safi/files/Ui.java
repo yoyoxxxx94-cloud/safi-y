@@ -117,21 +117,24 @@ final class Ui {
         return t;
     }
 
-    /** مربع الصح في ركن الصورة: يبتعد قليلًا عن الحافة، ومساحة لمسه أوسع من شكله. */
-    static void corner(View box, int size) {
-        android.widget.FrameLayout.LayoutParams p = new android.widget.FrameLayout.LayoutParams(
-                size, size, Gravity.TOP | Gravity.START);
-        int away = dp(box, 6);
-        p.setMargins(away, away, away, 0);
-        box.setLayoutParams(p);
-        box.post(() -> {
-            if (!(box.getParent() instanceof View)) return;
-            android.graphics.Rect area = new android.graphics.Rect();
-            box.getHitRect(area);
-            int more = dp(box, 14);
-            area.inset(-more, -more);
-            ((View) box.getParent()).setTouchDelegate(new android.view.TouchDelegate(area, box));
-        });
+    /** مربع الصح في ركن الصورة: الزر نفسه بحجم الإصبع، والمربع الظاهر صغير في ركنه بعيدًا قليلًا عن الحافة. */
+    static void corner(android.widget.CheckBox box, int size) {
+        int away = dp(box, 6), touch = size + dp(box, 20), mark = dp(box, 22);
+        android.graphics.drawable.LayerDrawable face = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{
+                        new android.graphics.drawable.ColorDrawable(0x6E000000),
+                        box.getContext().getDrawable(R.drawable.box_small).mutate()});
+        int[] sides = {size, mark};
+        for (int i = 0; i < 2; i++) {
+            int in = away + (size - sides[i]) / 2;
+            face.setLayerSize(i, sides[i], sides[i]);
+            face.setLayerGravity(i, Gravity.TOP | Gravity.RIGHT);
+            face.setLayerInset(i, 0, in, in, 0);
+        }
+        box.setButtonDrawable((android.graphics.drawable.Drawable) null);
+        box.setBackground(face);   // الخلفية تتبع حالة الصح
+        box.setPadding(0, 0, 0, 0);
+        box.setLayoutParams(new android.widget.FrameLayout.LayoutParams(touch, touch, Gravity.TOP | Gravity.RIGHT));
     }
 
     static TextView chip(Activity a, String s, boolean on, Runnable click) {
