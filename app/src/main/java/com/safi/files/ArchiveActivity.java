@@ -96,6 +96,7 @@ public class ArchiveActivity extends Activity {
         ListView list = new ListView(this);
         list.setAdapter(adapter);
         list.setDividerHeight(0);
+        list.setSelector(android.R.color.transparent);
         page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
@@ -219,19 +220,18 @@ public class ArchiveActivity extends Activity {
                     : "تم تحديد " + selected.size() + " • " + size(chosen()));
         actions.removeAllViews();
         if (kinds.isEmpty()) return;
-        actions.addView(button("تصدير", this::export));
-        actions.addView(button("استرجاع", this::restore));
-        actions.addView(button("حذف نهائي", this::delete));
+        actions.addView(button(R.drawable.act_export, "تصدير", Ui.SKY, this::export));
+        actions.addView(button(R.drawable.act_restore, "استرجاع", Ui.SKY, this::restore));
+        actions.addView(button(R.drawable.act_delete, "حذف نهائي", Ui.ROSE, this::delete));
     }
 
-    private Button button(String label, Runnable click) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setEnabled(!busy);   // ثابتة لا تختفي
-        b.setOnClickListener(v -> {
+    private TextView button(int picture, String label, int[] colors, Runnable click) {
+        TextView b = Ui.action(this, picture, label, colors, () -> {
             if (selected.isEmpty()) message("حدد أولًا: علامة صح على «تحديد الكل» أو على صنف.");
             else click.run();
         });
+        b.setEnabled(!busy);   // ثابتة لا تختفي
+        b.setAlpha(busy ? 0.5f : 1f);
         return b;
     }
 
@@ -457,7 +457,7 @@ public class ArchiveActivity extends Activity {
                         + label + " (" + files.size() + ") • " + size(files), 17);
                 t.setTypeface(Typeface.DEFAULT_BOLD);
                 line.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-                line.setBackgroundColor(Color.rgb(238, 240, 242));
+                Ui.card(line);
                 box.setChecked(selected.containsAll(files));
                 box.setOnClickListener(v -> {
                     if (box.isChecked()) selected.addAll(files); else selected.removeAll(files);
@@ -478,6 +478,7 @@ public class ArchiveActivity extends Activity {
             t.setMaxLines(3);
             t.setEllipsize(TextUtils.TruncateAt.END);
             line.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            Ui.card(line);
             box.setChecked(selected.contains(f));
             View.OnClickListener toggle = v -> {
                 if (!selected.remove(f)) selected.add(f);

@@ -563,7 +563,7 @@ public class MainActivity extends Activity {
 
         actions.removeAllViews();
         if (tab.equals("MORE")) return;
-        if (dups) actions.addView(button("حدد النسخ الزائدة", v -> {
+        if (dups) actions.addView(Ui.chip(this, "حدد النسخ الزائدة", true, () -> {
             selected.clear();
             List<List<Core.Item>> groups = found.get(tab);
             if (groups != null)
@@ -1134,11 +1134,4 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    private Button button(String s, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(s);
-        b.setAllCaps(false);
-        b.setOnClickListener(l);
-        return b;
-    }
 }

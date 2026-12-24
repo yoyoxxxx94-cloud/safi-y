@@ -23,7 +23,7 @@ import java.util.*;
 public class LeftoversActivity extends Activity {
     private static final int RED = Color.rgb(211, 47, 47);
     private File root;
-    private Button remove;
+    private TextView remove;
     private CheckBox pick;
     private TextView byEmpty, byDay, status;
     private Runnable finished;   // يُستدعى بعد إعادة الفحص
@@ -83,10 +83,14 @@ public class LeftoversActivity extends Activity {
 
         ListView list = new ListView(this);
         list.setAdapter(adapter);
+        list.setDividerHeight(0);
+        list.setSelector(android.R.color.transparent);
         page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        remove = new Button(this);
-        remove.setOnClickListener(v -> ask());
-        page.addView(remove);
+        remove = Ui.action(this, R.drawable.act_delete, "حذف", Ui.ROSE, this::ask);
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setPadding(Ui.dp(bottom, 8), 0, Ui.dp(bottom, 8), Ui.dp(bottom, 6));
+        bottom.addView(remove);
+        page.addView(bottom);
         setContentView(page);
         search();
     }
@@ -165,7 +169,7 @@ public class LeftoversActivity extends Activity {
     private void refresh() {
         for (TextView chip : new TextView[]{byEmpty, byDay}) {
             boolean on = chip == (daily ? byDay : byEmpty);
-            int ink = chip == byEmpty ? RED : on ? Ui.ORANGE : Color.DKGRAY;
+            int ink = chip == byEmpty ? RED : on ? Ui.BLUE : Color.DKGRAY;
             chip.setTextColor(ink);
             chip.setTypeface(on || chip == byEmpty ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             chip.setBackground(Ui.box(chip, Color.WHITE, 18, on ? ink : Color.LTGRAY));
@@ -174,6 +178,14 @@ public class LeftoversActivity extends Activity {
         remove.setVisibility(selected.isEmpty() ? View.GONE : View.VISIBLE);
         remove.setText("حذف المحدد (" + selected.size() + ")");
         adapter.notifyDataSetChanged();
+    }
+
+    /** المربع ونصه داخل بطاقة بيضاء كبقية الصفحات. */
+    private View card(CheckBox box) {
+        LinearLayout line = new LinearLayout(this);
+        line.addView(box, new LinearLayout.LayoutParams(-1, -2));
+        Ui.card(line);
+        return line;
     }
 
     private class Rows extends BaseAdapter {
@@ -195,7 +207,7 @@ public class LeftoversActivity extends Activity {
                     if (box.isChecked()) selected.addAll(day.files); else selected.removeAll(day.files);
                     refresh();
                 });
-                return box;
+                return card(box);
             }
             File f = (File) row;
             String detail = empties.contains(f) || !orphans.contains(f) && f.length() == 0 ? Ui.ZERO
@@ -209,7 +221,7 @@ public class LeftoversActivity extends Activity {
                 if (box.isChecked()) selected.add(f); else selected.remove(f);
                 refresh();
             });
-            return box;
+            return card(box);
         }
     }
 

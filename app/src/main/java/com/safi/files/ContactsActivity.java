@@ -75,6 +75,8 @@ public class ContactsActivity extends Activity {
 
         ListView list = new ListView(this);
         list.setAdapter(adapter);
+        list.setDividerHeight(0);
+        list.setSelector(android.R.color.transparent);
         page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
@@ -187,10 +189,7 @@ public class ContactsActivity extends Activity {
         adapter.notifyDataSetChanged();
         actions.removeAllViews();
         if (selected.isEmpty()) return;
-        Button move = new Button(this);
-        move.setText("حذف " + selected.size());
-        move.setOnClickListener(v -> ask());
-        actions.addView(move);
+        actions.addView(Ui.action(this, R.drawable.act_delete, "حذف " + selected.size(), Ui.ROSE, this::ask));
     }
 
     private class Rows extends BaseAdapter {
@@ -206,11 +205,12 @@ public class ContactsActivity extends Activity {
             line.setPadding(pad, pad / 2, pad, pad / 2);
             if (row instanceof String) {
                 TextView t = Ui.text(ContactsActivity.this, (String) row, 14);
-                line.setBackgroundColor(Color.rgb(238, 240, 242));
+                Ui.card(line);
                 line.addView(t);
                 return line;
             }
             Entry e = (Entry) row;
+            Ui.card(line);
             {
                 CheckBox box = new CheckBox(ContactsActivity.this);
                 Ui.tick(box);
