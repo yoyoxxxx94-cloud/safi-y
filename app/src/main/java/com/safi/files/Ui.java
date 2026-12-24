@@ -19,6 +19,18 @@ final class Ui {
     private static final String[][] NAV = {{"VID", "الفيديو"}, {"IMG", "الصور"}, {"NUM", "الأرقام"}, {"PDF", "PDF"}, {"MORE", "المزيد"}};
     private static final int[] ICONS = {R.drawable.nav_vid, R.drawable.nav_img, R.drawable.nav_num, R.drawable.nav_pdf, R.drawable.nav_more};
 
+    static final String ZERO = "0 بايت • فارغ";
+
+    /** يلوّن «0 بايت» بالأحمر. */
+    static CharSequence red(CharSequence text) {
+        int at = text.toString().indexOf(ZERO);
+        if (at < 0) return text;
+        android.text.SpannableString s = new android.text.SpannableString(text);
+        s.setSpan(new android.text.style.ForegroundColorSpan(Color.rgb(211, 47, 47)), at, at + ZERO.length(), 0);
+        s.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), at, at + ZERO.length(), 0);
+        return s;
+    }
+
     static int dp(View v, int n) { return Math.round(n * v.getResources().getDisplayMetrics().density); }
 
     static GradientDrawable box(View v, int fill, int radius, int stroke) {

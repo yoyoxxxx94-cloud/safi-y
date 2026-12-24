@@ -68,7 +68,7 @@ public class ArchiveActivity extends Activity {
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         top.addView(Ui.chip(this, "استيراد", false, this::pick));
         page.addView(top);
-        LinearLayout updates = Updater.bar(this, done -> {
+        LinearLayout updates = Updater.bar(this, "الأرشيف", R.drawable.nav_more, done -> {
             reload();
             changed = true;
             done.run();
@@ -471,7 +471,9 @@ public class ArchiveActivity extends Activity {
             }
             File f = (File) row;
             TextView t = Ui.text(ArchiveActivity.this,
-                    f.getName() + "\n" + Formatter.formatShortFileSize(ArchiveActivity.this, f.length()), 15);
+                    "", 15);
+            t.setText(Ui.red(f.getName() + "\n" + (f.length() == 0 ? Ui.ZERO
+                    : Formatter.formatShortFileSize(ArchiveActivity.this, f.length()))));
             t.setSingleLine(false);
             t.setMaxLines(3);
             t.setEllipsize(TextUtils.TruncateAt.END);

@@ -93,10 +93,10 @@ public class LeftoversActivity extends Activity {
         list.addView(head);
         for (File f : files.subList(0, Math.min(files.size(), 200))) {
             CheckBox box = new CheckBox(this);
-            String detail = empties.contains(f) ? "لا يحتوي شيئًا"
+            String detail = empties.contains(f) || f.isFile() && f.length() == 0 ? Ui.ZERO
                     : orphans.contains(f) ? Leftovers.files(f).size() + " ملف"
                     : Formatter.formatFileSize(this, f.length());
-            box.setText("\u200E" + f.getPath().substring(root.getPath().length() + 1) + "\n" + detail);
+            box.setText(Ui.red("\u200E" + f.getPath().substring(root.getPath().length() + 1) + "\n" + detail));
             box.setPadding(Ui.dp(box, 8), Ui.dp(box, 8), Ui.dp(box, 8), Ui.dp(box, 8));
             box.setOnCheckedChangeListener((v, on) -> {
                 if (on) selected.add(f); else selected.remove(f);

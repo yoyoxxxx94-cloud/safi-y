@@ -45,6 +45,7 @@ final class Updater {
             if (later != null) removeCallbacks(later);
             later = null;
             int ink = color == GREY ? Color.BLACK : Color.WHITE;
+            label.setCompoundDrawables(null, null, null, null);
             label.setText(text);
             label.setTextColor(ink);
             spin.setIndeterminateTintList(ColorStateList.valueOf(ink));
@@ -53,11 +54,35 @@ final class Updater {
             setEnabled(!spinning);
         }
 
+        /** أيقونة الصفحة نفسها التي في الأسفل، بجوار الكلمة. */
+        void icon(int id) {
+            android.graphics.drawable.Drawable d = getContext().getDrawable(id).mutate();
+            d.setBounds(0, 0, Ui.dp(this, 18), Ui.dp(this, 18));
+            d.setTint(label.getCurrentTextColor());
+            label.setCompoundDrawablePadding(Ui.dp(this, 6));
+            label.setCompoundDrawablesRelative(d, null, null, null);
+        }
+
+        private String name;
+        private int picture;
+
+        /** اسم الصفحة وأيقونتها على زر التحديث. */
+        void page(String name, int picture) {
+            this.name = name;
+            this.picture = picture;
+            if (isEnabled()) idle();
+        }
+
+        void idle() {
+            show("تحديث " + name, GREY, false);
+            icon(picture);
+        }
+
         void then(Runnable next) { later = next; postDelayed(next, 3000); }
     }
 
-    /** «تحديث الصفحات»: reload يستدعي done عند انتهائه. و«تحديث التطبيق» في الصفحة الأولى فقط. */
-    static LinearLayout bar(Activity a, Consumer<Runnable> reload) {
+    /** «تحديث» باسم الصفحة: reload يستدعي done عند انتهائه. و«تحديث التطبيق» في الصفحة الأولى فقط. */
+    static LinearLayout bar(Activity a, String name, int picture, Consumer<Runnable> reload) {
         LinearLayout row = new LinearLayout(a);
         row.setBackground(Ui.box(row, GREY, 8, 0));
         row.setClipToOutline(true);
@@ -65,19 +90,20 @@ final class Updater {
         size.setMargins(Ui.dp(row, 12), 0, Ui.dp(row, 12), Ui.dp(row, 8));
         row.setLayoutParams(size);
         Btn page = new Btn(a);
-        Runnable idle = () -> page.show("⟳ تحديث الصفحات", GREY, false);
-        idle.run();
+        page.page(name, picture);
         page.setOnClickListener(v -> {
             page.show("جارٍ التحديث…", GREY, true);
             long began = System.currentTimeMillis();
             reload.accept(() -> page.postDelayed(() -> {
-                page.show("✓ الصفحات محدّثة", Ui.GREEN, false);
-                page.then(idle);
+                page.show("✓ تم التحديث", Ui.GREEN, false);
+                page.then(page::idle);
             }, Math.max(0, 700 - (System.currentTimeMillis() - began))));
         });
         row.addView(page);
         return row;
     }
+
+    static Btn pageButton(LinearLayout bar) { return (Btn) bar.getChildAt(0); }
 
     static Btn appButton(Activity a, LinearLayout bar) {
         Btn app = new Btn(a);

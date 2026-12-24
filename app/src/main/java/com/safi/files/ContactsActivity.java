@@ -58,7 +58,7 @@ public class ContactsActivity extends Activity {
         top.setVisibility(View.GONE);   // الأيقونة السفلية تكفي
         page.addView(top);
         page.setPadding(0, pad, 0, 0);
-        LinearLayout updates = Updater.bar(this, done -> {
+        LinearLayout updates = Updater.bar(this, "الأرقام", R.drawable.nav_num, done -> {
             reload();
             ArchiveActivity.changed = true;   // صفحات الملفات تُفحص عند العودة
             done.run();

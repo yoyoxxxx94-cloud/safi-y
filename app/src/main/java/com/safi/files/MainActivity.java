@@ -143,7 +143,7 @@ public class MainActivity extends Activity {
     private LinearLayout filters, actions, navHolder;
     private TextView title, status, cancel, archiveBar;
     private LinearLayout top;
-    private Updater.Btn update;
+    private Updater.Btn update, refreshButton;
     private final List<Runnable> waiting = new ArrayList<>();   // تنتظر انتهاء الفحص
     private CheckBox pick;
     private final BaseAdapter adapter = new Rows();
@@ -174,7 +174,8 @@ public class MainActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(top);
-        LinearLayout updates = Updater.bar(this, this::refreshAll);
+        LinearLayout updates = Updater.bar(this, "الفيديو", R.drawable.nav_vid, this::refreshAll);
+        refreshButton = Updater.pageButton(updates);
         update = Updater.appButton(this, updates);
         page.addView(updates);
         archiveBar = Ui.archiveBar(this);
@@ -380,6 +381,9 @@ public class MainActivity extends Activity {
         top.setVisibility(about(tab) != null ? View.VISIBLE : View.GONE);
         ((View) top.getParent()).setPadding(0, about(tab) != null ? 0 : dp(8), 0, 0);
         update.setVisibility(tab.equals("VID") ? View.VISIBLE : View.GONE);
+        refreshButton.page(tab.equals("MORE") ? "أخرى" : name(tab), tab.equals("VID") ? R.drawable.nav_vid
+                : tab.equals("IMG") ? R.drawable.nav_img : tab.equals("PDF") ? R.drawable.nav_pdf
+                : R.drawable.nav_more);
         archiveBar.setVisibility(tab.equals("MORE") ? View.VISIBLE : View.GONE);
         boolean section = tab.equals("VID") || tab.equals("IMG") || tab.equals("PDF");
         navHolder.removeAllViews();
@@ -937,7 +941,8 @@ public class MainActivity extends Activity {
                 }
                 Core.Item item = items[k];
                 cell.setVisibility(View.VISIBLE);
-                name.setText(video ? "▶ " + size(item.size) : doc ? item.file.getName() : size(item.size));
+                name.setText(Ui.red(video ? "▶ " + size(item.size) : !doc ? size(item.size)
+                        : item.size == 0 ? Ui.ZERO + "\n" + item.file.getName() : item.file.getName()));
                 frame.getChildAt(4).setVisibility(
                         !doc && !video && item.file.getName().contains(Shrink.MARK) ? View.VISIBLE : View.GONE);
                 image.setScaleType(doc ? ImageView.ScaleType.FIT_CENTER : ImageView.ScaleType.CENTER_CROP);
@@ -1011,12 +1016,12 @@ public class MainActivity extends Activity {
                         String text = Archive.isSafi(item.file) ? SAFI : summary(Core.zipNames(item.file));
                         runOnUiThread(() -> {
                             inside.put(item.file.getPath() + item.time, text);
-                            if (item.file.getPath().equals(label.getTag())) label.setText(paint(text + "\n" + plain));
+                            if (item.file.getPath().equals(label.getTag())) label.setText(Ui.red(paint(text + "\n" + plain)));
                         });
                     });
                 }
             }
-            label.setText(paint(details));
+            label.setText(Ui.red(paint(details)));
             thumbnail((ImageView) line.getChildAt(1), item, dp(72));
             return line;
         }
@@ -1034,7 +1039,7 @@ public class MainActivity extends Activity {
     }
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-    private String size(long n) { return Formatter.formatFileSize(this, n); }
+    private String size(long n) { return n == 0 ? Ui.ZERO : Formatter.formatFileSize(this, n); }
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     private TextView text(String s, int sp) {
