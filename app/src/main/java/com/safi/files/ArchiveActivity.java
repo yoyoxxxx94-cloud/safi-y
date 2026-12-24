@@ -520,7 +520,9 @@ public class ArchiveActivity extends Activity {
         List<File> files = chosen();
         confirm("حذف " + files.size() + " من الأرشيف نهائيًا؟ لا يمكن التراجع.\n"
                 + "إن كنت أرسلتها إلى تليجرام فتأكد أولًا أنها وصلت." + Core.warning(files), () -> {
-            for (File f : files) f.delete();
+            int gone = 0;
+            for (File f : files) if (f.delete()) gone++;
+            if (gone > 0) Sounds.deleted(this);
             selected.clear();
             reload();
         });

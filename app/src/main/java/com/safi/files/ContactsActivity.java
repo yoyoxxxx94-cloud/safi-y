@@ -295,6 +295,7 @@ public class ContactsActivity extends Activity {
             Uri contact = Uri.withAppendedPath(Contacts.CONTENT_LOOKUP_URI, e.lookup);
             if (getContentResolver().delete(contact, null, null) > 0) done++;
         }
+        if (done > 0) Sounds.deleted(this);
         toast("نُقل إلى الأرشيف " + done + " من " + total);
         reload();
     }

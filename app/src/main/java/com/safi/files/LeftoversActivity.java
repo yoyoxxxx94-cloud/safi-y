@@ -256,7 +256,9 @@ public class LeftoversActivity extends Activity {
             }
             String done = "نُقل إلى الأرشيف " + moved + (removed > 0 ? "، وحُذف " + removed + " مجلد فارغ" : "")
                     + (failed > 0 ? "، وتعذر " + failed : "");
+            boolean any = moved + removed > 0;
             runOnUiThread(() -> {
+                if (any) Sounds.deleted(this);
                 ArchiveActivity.changed = true;
                 if (isDestroyed()) return;
                 Toast.makeText(this, done, Toast.LENGTH_LONG).show();

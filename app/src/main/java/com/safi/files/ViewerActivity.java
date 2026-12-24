@@ -285,6 +285,7 @@ public class ViewerActivity extends Activity {
                         toast("تعذر الحذف");
                         return;
                     }
+                    Sounds.deleted(this);
                     changed(file);
                     toast("نُقل إلى الأرشيف");
                     finish();

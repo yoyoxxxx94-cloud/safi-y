@@ -304,6 +304,15 @@ public class MainActivity extends Activity {
             }));
         }
         sheet.addView(line);
+        LinearLayout sound = new LinearLayout(this);
+        sound.setPadding(0, dp(12), 0, 0);
+        sound.addView(pill(Sounds.on(this) ? "صوت الحذف: يعمل" : "صوت الحذف: متوقف", false, () -> {
+            Sounds.set(this, !Sounds.on(this));
+            Sounds.deleted(this);   // يسمعه عند تشغيله
+            dialog.dismiss();
+            preferences();
+        }));
+        sheet.addView(sound);
         LinearLayout buttons = new LinearLayout(this);
         buttons.setPadding(0, dp(12), 0, 0);
         buttons.addView(pill("تم", true, dialog::dismiss));
@@ -895,6 +904,7 @@ public class MainActivity extends Activity {
                 }
                 runOnUiThread(() -> {
                     busy = false;
+                    if (!gone.isEmpty()) Sounds.deleted(this);
                     forget(gone);
                     Ui.count(archiveButton);
                     selected.clear();
