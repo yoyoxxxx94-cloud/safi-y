@@ -58,12 +58,13 @@ public class ArchiveActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        page.setBackgroundColor(Color.WHITE);
+        Ui.paper(this, page);
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         int pad = Ui.dp(top, 8);
         top.setPadding(pad, pad, pad, pad / 2);
         TextView title = Ui.text(this, "الأرشيف", 24);
+        Ui.gradientText(title);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         top.addView(Ui.chip(this, "استيراد", false, this::pick));

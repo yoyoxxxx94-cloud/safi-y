@@ -46,8 +46,9 @@ public class LeftoversActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        page.setBackgroundColor(Color.WHITE);
+        Ui.paper(this, page);
         TextView title = Ui.text(this, folders ? "المجلدات الفارغة" : "المخلفات", 24);
+        Ui.gradientText(title);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         page.addView(title);
 

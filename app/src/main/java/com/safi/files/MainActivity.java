@@ -153,13 +153,14 @@ public class MainActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        page.setBackgroundColor(Color.WHITE);
+        Ui.paper(this, page);
 
         top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(8), dp(8), dp(8), dp(4));
         title = text("", 24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
+        Ui.gradientText(title);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         page.addView(top);
         LinearLayout updates = Updater.bar(this, "الفيديو", R.drawable.nav_vid, this::refreshAll);
@@ -487,7 +488,7 @@ public class MainActivity extends Activity {
     }
 
     private void addRows(List<Core.Item> items) {
-        if (tab.equals("IMG") || tab.equals("PDF") || tab.equals("VID")) addGrid(items);
+        if (tab.equals("IMG") || tab.equals("PDF")) addGrid(items);   // الفيديو قائمة بمصغرات صغيرة
         else rows.addAll(items);
     }
 
@@ -523,7 +524,7 @@ public class MainActivity extends Activity {
         t.setTextSize(10);
         t.setTextColor(ink);
         t.setPadding(0, dp(3), 0, dp(1));
-        t.setBackground(Ui.box(t, on ? Ui.GREEN : Color.WHITE, 9, on ? Ui.GREEN : Color.LTGRAY));
+        t.setBackground(Ui.box(t, on ? Ui.BLUE : Color.WHITE, 9, on ? Ui.BLUE : Color.LTGRAY));
         t.setCompoundDrawablesWithIntrinsicBounds(0, picture, 0, 0);
         t.setCompoundDrawableTintList(ColorStateList.valueOf(ink));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(42), -2);
@@ -566,8 +567,8 @@ public class MainActivity extends Activity {
     }
 
     private void paintChoice(TextView t, boolean on) {
-        t.setTextColor(on ? Color.WHITE : Ui.GREEN);
-        t.setBackground(Ui.box(t, on ? Ui.GREEN : Color.WHITE, 18, Ui.GREEN));
+        t.setTextColor(on ? Color.WHITE : Ui.BLUE);
+        t.setBackground(Ui.box(t, on ? Ui.BLUE : Color.WHITE, 18, Ui.BLUE));
     }
 
     private void more() {
@@ -864,8 +865,10 @@ public class MainActivity extends Activity {
         }
 
         private View section(String[] m, TextView t) {
-            if (t == null) t = text("", 18);
-            t.setPadding(dp(20), dp(12), dp(20), dp(12));
+            if (t == null) {
+                t = text("", 18);
+                Ui.card(t);
+            }
             String head = m[1] + "  (" + counts.getOrDefault(m[0], 0) + ")";
             SpannableString both = new SpannableString(head + "\n" + m[2]);
             t.setCompoundDrawablesRelativeWithIntrinsicBounds(badge(String.valueOf(rows.indexOf(m) + 1)), null, null, null);
@@ -994,11 +997,17 @@ public class MainActivity extends Activity {
             if (line == null) {
                 line = new LinearLayout(MainActivity.this);
                 line.setGravity(Gravity.CENTER_VERTICAL);
-                line.setPadding(dp(8), dp(6), dp(8), dp(6));
+                Ui.card(line);
                 CheckBox box = new CheckBox(MainActivity.this);
                 box.setFocusable(false);
                 line.addView(box);
-                line.addView(new ImageView(MainActivity.this), new LinearLayout.LayoutParams(dp(72), dp(80)));
+                ImageView small = new ImageView(MainActivity.this);
+                small.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                small.setBackground(Ui.box(small, Color.rgb(233, 238, 247), 12, 0));
+                small.setClipToOutline(true);
+                LinearLayout.LayoutParams square = new LinearLayout.LayoutParams(dp(48), dp(48));
+                square.setMarginEnd(dp(8));
+                line.addView(small, square);
                 TextView t = text("", 14);
                 t.setMaxLines(4);
                 t.setEllipsize(TextUtils.TruncateAt.END);
@@ -1047,7 +1056,11 @@ public class MainActivity extends Activity {
                 }
             }
             label.setText(Ui.red(paint(details)));
-            thumbnail((ImageView) line.getChildAt(1), item, dp(72));
+            ImageView small = (ImageView) line.getChildAt(1);
+            String form = Core.type(item.file.getName());
+            small.setScaleType(form.equals("IMG") || form.equals("VID") || form.equals("PDF")
+                    ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.CENTER_INSIDE);
+            thumbnail(small, item, dp(48));
             return line;
         }
     }
