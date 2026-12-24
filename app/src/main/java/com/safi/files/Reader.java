@@ -61,6 +61,17 @@ final class Reader {
                 + "<body dir=\"auto\">" + out + "</body>";
     }
 
+    /** النص وحده من صفحة، لإرساله إلى الترجمة. */
+    static String plain(String html) {
+        return html.replaceAll("(?is)<(style|script|head)\\b.*?</\\1\\s*>", " ")
+                .replaceAll("(?i)<br\\s*/?>|</(p|tr|h[1-6]|div|li)\\s*>", "\n")
+                .replaceAll("(?i)</td\\s*>", " ")
+                .replaceAll("<[^>]*>", "")
+                .replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&quot;", "\"").replace("&amp;", "&")
+                .replaceAll("[ \\t]+", " ").replaceAll("\\s*\n\\s*", "\n").trim();
+    }
+
     static String escape(String s) {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;");
     }

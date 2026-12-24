@@ -1,6 +1,7 @@
 package com.safi.files;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -10,6 +11,7 @@ import android.media.MediaScannerConnection;
 import android.os.Environment;
 import android.webkit.WebResourceResponse;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import android.content.Intent;
@@ -44,7 +46,9 @@ public class ViewerActivity extends Activity {
     private PdfRenderer pdf;
     private WebView web;
     private VideoView player;
-    private LinearLayout content;
+    private LinearLayout content, top;
+    private Supplier<String> words;   // نص الصفحة المعروضة، للترجمة
+    private static final int TRANSLATE_LIMIT = 5000;
     private ZipFile zip;
     private File file;
 
@@ -56,7 +60,7 @@ public class ViewerActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         page.setBackgroundColor(Color.WHITE);
-        LinearLayout top = new LinearLayout(this);
+        top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = Ui.text(this, file.getName(), 14);
         name.setMaxLines(2);
@@ -90,6 +94,32 @@ public class ViewerActivity extends Activity {
         } catch (Exception | OutOfMemoryError e) {
             content.removeAllViews();
             unsupported(content, "تعذر عرض الملف هنا.", temp);
+        }
+    }
+
+    private void translatable(Supplier<String> source) {
+        if (words == null) top.addView(Ui.chip(this, "ترجمة", false, this::translate));
+        words = source;
+    }
+
+    /** يرسل النص إلى تطبيق «ترجمة Google»، ولا يُرسل شيء إلا بضغطك. */
+    private void translate() {
+        String text;
+        try {
+            text = words.get().trim();
+        } catch (Exception | OutOfMemoryError e) {
+            text = "";
+        }
+        if (text.isEmpty()) { toast("لا يوجد نص للترجمة"); return; }
+        if (text.length() > TRANSLATE_LIMIT) {
+            text = text.substring(0, TRANSLATE_LIMIT);
+            toast("أُرسل أول " + TRANSLATE_LIMIT + " حرف فقط");
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .setPackage("com.google.android.apps.translate").putExtra(Intent.EXTRA_TEXT, text));
+        } catch (ActivityNotFoundException e) {
+            toast("ثبّت تطبيق «ترجمة Google» أولًا");
         }
     }
 
@@ -191,7 +221,10 @@ public class ViewerActivity extends Activity {
                 if (done == null) {
                     page.removeAllViews();
                     unsupported(page, "تعذر عرض الملف هنا.", getIntent().getBooleanExtra("temp", false));
-                } else view.loadDataWithBaseURL("https://doc.safi.invalid/", done, "text/html", "UTF-8", null);
+                } else {
+                    view.loadDataWithBaseURL("https://doc.safi.invalid/", done, "text/html", "UTF-8", null);
+                    translatable(() -> Reader.plain(done));
+                }
             });
         });
     }
@@ -254,6 +287,16 @@ public class ViewerActivity extends Activity {
         }));
         page.addView(tools);
         load.run();
+        translatable(() -> {   // الفصل المعروض
+            try (InputStream in = zip.getInputStream(zip.getEntry(book.chapters.get(at[0])))) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                for (int n; out.size() < HTML_LIMIT && (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+                return Reader.plain(new String(out.toByteArray(), StandardCharsets.UTF_8));
+            } catch (IOException e) {
+                return "";
+            }
+        });
     }
 
     private boolean isZip() {
@@ -359,7 +402,9 @@ public class ViewerActivity extends Activity {
             s.setJavaScriptEnabled(true);
             s.setDomStorageEnabled(true);
             String base = "https://f" + Integer.toHexString(file.getPath().hashCode()) + ".safi.invalid/";
-            web.loadDataWithBaseURL(base, read(HTML_LIMIT), "text/html", "UTF-8", null);
+            String html = read(HTML_LIMIT);
+            web.loadDataWithBaseURL(base, html, "text/html", "UTF-8", null);
+            translatable(() -> Reader.plain(html));
         } else {   // صور وSVG وMHT: من الملف مباشرة وبدون JavaScript
             s.setAllowFileAccess(true);
             s.setJavaScriptEnabled(false);
@@ -387,6 +432,16 @@ public class ViewerActivity extends Activity {
         if (file.length() > TEXT_LIMIT) body += "\n\n… (عُرض أول جزء من الملف)";
         TextView t = Ui.text(this, body, 15);
         t.setTextIsSelectable(true);
+        if (Reader.ext(file.getName()).matches("json|xml|ini|yml|yaml")) {
+            TextView about = Ui.text(this, "ملف بيانات أو إعدادات يقرؤه برنامج. حذفه قد يعيد ضبط ذلك البرنامج.", 14);
+            about.setTextColor(Ui.ORANGE);
+            page.addView(about);
+        }
+        translatable(() -> {   // المحدد إن حددت شيئًا، وإلا النص كله
+            int from = t.getSelectionStart(), to = t.getSelectionEnd();
+            CharSequence all = t.getText();
+            return (from >= 0 && to > from ? all.subSequence(from, to) : all).toString();
+        });
         ScrollView scroll = new ScrollView(this);
         scroll.addView(t);
         page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
