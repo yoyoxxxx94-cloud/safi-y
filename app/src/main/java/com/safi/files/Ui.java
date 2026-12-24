@@ -117,6 +117,23 @@ final class Ui {
         return t;
     }
 
+    /** مربع الصح في ركن الصورة: يبتعد قليلًا عن الحافة، ومساحة لمسه أوسع من شكله. */
+    static void corner(View box, int size) {
+        android.widget.FrameLayout.LayoutParams p = new android.widget.FrameLayout.LayoutParams(
+                size, size, Gravity.TOP | Gravity.START);
+        int away = dp(box, 6);
+        p.setMargins(away, away, away, 0);
+        box.setLayoutParams(p);
+        box.post(() -> {
+            if (!(box.getParent() instanceof View)) return;
+            android.graphics.Rect area = new android.graphics.Rect();
+            box.getHitRect(area);
+            int more = dp(box, 14);
+            area.inset(-more, -more);
+            ((View) box.getParent()).setTouchDelegate(new android.view.TouchDelegate(area, box));
+        });
+    }
+
     static TextView chip(Activity a, String s, boolean on, Runnable click) {
         TextView t = text(a, s, 14);
         t.setGravity(Gravity.CENTER);
@@ -206,6 +223,7 @@ final class Ui {
         for (String key : keys) {
             boolean on = key.equals(current) || elsewhere && key.equals("MORE");
             TextView t = text(a, NavPrefs.label(key), 14);
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 12.5f);   // خط الجوال الكبير كان يقطع الكلمة
             t.setSingleLine(true);
             t.setGravity(Gravity.CENTER);
             int color = on ? BLUE : MUTED;

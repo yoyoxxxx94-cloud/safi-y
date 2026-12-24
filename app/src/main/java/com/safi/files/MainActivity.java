@@ -1221,7 +1221,7 @@ public class MainActivity extends Activity {
                 CheckBox box = (CheckBox) frame.getChildAt(1);
                 box.setChecked(selected.contains(item.file));
                 int corner = dp(n >= 3 ? 24 : 28);   // أصغر في الشبكة الضيقة
-                box.setLayoutParams(new FrameLayout.LayoutParams(corner, corner, Gravity.TOP | Gravity.START));
+                Ui.corner(box, corner);
                 box.setOnClickListener(v -> toggle(item.file));
                 cell.setOnClickListener(v -> preview(item));   // اللمس يفتح، والتحديد من المربع
                 cell.setOnLongClickListener(v -> { toggle(item.file); return true; });

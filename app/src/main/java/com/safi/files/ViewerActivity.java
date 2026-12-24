@@ -615,6 +615,7 @@ public class ViewerActivity extends Activity {
         pages.setAdapter(adapter);
         pages.setBackgroundColor(Color.LTGRAY);
         HorizontalScrollView sideways = new HorizontalScrollView(this);
+        sideways.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);   // في اتجاه اليمين تنزاح الورقة خارج الشاشة
         sideways.addView(pages, new FrameLayout.LayoutParams(screen, -1));
         page.addView(sideways, new LinearLayout.LayoutParams(-1, 0, 1));
 

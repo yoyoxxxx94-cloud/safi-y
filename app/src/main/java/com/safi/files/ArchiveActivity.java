@@ -317,7 +317,8 @@ public class ArchiveActivity extends Activity {
             box.setMinimumHeight(0);
             box.setBackgroundColor(Color.argb(110, 0, 0, 0));
             box.setChecked(selected.contains(f));
-            frame.addView(box, new FrameLayout.LayoutParams(corner, corner, Gravity.TOP | Gravity.START));   // أقصى اليمين
+            frame.addView(box);
+            Ui.corner(box, corner);   // يمينًا
             boolean tall = n == 1 && !kind.equals("PDF");
             cell.addView(frame, new LinearLayout.LayoutParams(inner, tall
                     ? getResources().getDisplayMetrics().heightPixels * 2 / 5
@@ -340,6 +341,7 @@ public class ArchiveActivity extends Activity {
     /** بحجم أيقونات الأسفل، وباهت حتى تضع علامة صح. */
     private TextView button(int picture, String label, int color, Runnable click) {
         TextView b = Ui.text(this, label, 13);
+        b.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 12.5f);
         b.setGravity(Gravity.CENTER);
         b.setTextColor(color);
         b.setTypeface(Typeface.DEFAULT_BOLD);
