@@ -156,26 +156,25 @@ final class Ui {
         bar.setText("حذف • استيراد • تصدير" + (n > 0 ? "  (" + n + ")" : ""));
     }
 
-    /** مفتاح من خيارين: الكل | المكررة. */
-    static LinearLayout segment(Activity a, String first, String second, boolean secondOn, Consumer<Boolean> pick) {
-        LinearLayout bar = new LinearLayout(a);
-        bar.setBackground(box(bar, 0xE6FFFFFF, 22, Color.WHITE));
-        bar.setPadding(dp(bar, 4), dp(bar, 4), dp(bar, 4), dp(bar, 4));
-        for (int k = 0; k < 2; k++) {
-            boolean second_ = k == 1;
-            TextView t = text(a, second_ ? second : first, 16);
-            t.setGravity(Gravity.CENTER);
-            if (second_ == secondOn) {
-                t.setTextColor(Color.WHITE);
-                t.setBackground(fade(t, DROP, GradientDrawable.Orientation.LEFT_RIGHT, 18));
-            }
-            t.setOnClickListener(v -> pick.accept(second_));
-            bar.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.setMargins(dp(bar, 12), 0, dp(bar, 12), dp(bar, 4));
-        bar.setLayoutParams(p);
-        return bar;
+    /** زر «المكررة» بين زري التحديث: ضغطة تعرض المكرر، وأخرى ترجع الكل. */
+    static TextView duplicates(Activity a, LinearLayout bar, Runnable click) {
+        TextView t = new TextView(a);
+        t.setText("المكررة");
+        t.setTextSize(13);
+        t.setSingleLine(true);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setOnClickListener(v -> click.run());
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -1, 0.7f);
+        p.setMargins(dp(t, 4), 0, dp(t, 4), 0);
+        bar.addView(t, 1, p);
+        mark(t, false);
+        return t;
+    }
+
+    static void mark(TextView t, boolean on) {
+        t.setTextColor(on ? Color.WHITE : BLUE);
+        t.setBackground(on ? fade(t, DROP, GradientDrawable.Orientation.LEFT_RIGHT, 20) : box(t, Color.WHITE, 20, BLUE));
     }
 
     static LinearLayout nav(Activity a, String current, Consumer<String> go) {

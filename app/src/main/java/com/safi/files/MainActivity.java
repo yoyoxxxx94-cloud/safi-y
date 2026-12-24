@@ -131,6 +131,7 @@ public class MainActivity extends Activity {
     private TextView title, status, cancel, archiveBar;
     private LinearLayout top;
     private Updater.Btn update, refreshButton;
+    private TextView dupButton;
     private final List<Runnable> waiting = new ArrayList<>();   // تنتظر انتهاء الفحص
     private CheckBox pick;
     private final BaseAdapter adapter = new Rows();
@@ -164,6 +165,7 @@ public class MainActivity extends Activity {
         LinearLayout updates = Updater.bar(this, "الفيديو", R.drawable.nav_vid, this::refreshAll);
         refreshButton = Updater.pageButton(updates);
         update = Updater.appButton(this, updates);
+        dupButton = Ui.duplicates(this, updates, () -> { dups = !dups; selected.clear(); show(); });
         page.addView(updates);
         archiveBar = Ui.archiveBar(this);
 
@@ -385,6 +387,8 @@ public class MainActivity extends Activity {
         // لا عنوان: زر التحديث يحمل اسم الصفحة وأيقونتها
         top.setVisibility(View.GONE);
         ((View) top.getParent()).setPadding(0, dp(8), 0, 0);
+        dupButton.setVisibility(tab.equals("MORE") ? View.GONE : View.VISIBLE);
+        Ui.mark(dupButton, dups);
         update.setVisibility(tab.equals("VID") ? View.VISIBLE : View.GONE);
         refreshButton.page(tab.equals("MORE") ? "أخرى" : name(tab), tab.equals("VID") ? R.drawable.nav_vid
                 : tab.equals("IMG") ? R.drawable.nav_img : tab.equals("PDF") ? R.drawable.nav_pdf
@@ -401,8 +405,6 @@ public class MainActivity extends Activity {
             filters.addView(hint);
         }
         if (!tab.equals("MORE")) {
-            filters.addView(Ui.segment(this, tab.equals("IMG") ? "كل الصور" : tab.equals("VID") ? "كل الفيديو" : tab.equals("AUDIO") ? "كل الصوتيات" : "كل الملفات", "المكررة", dups,
-                        on -> { dups = on; selected.clear(); show(); }));
             if (tab.equals("OFFICE")) {
                 LinearLayout sorts = new LinearLayout(this);
                 sorts.setPadding(dp(8), 0, dp(8), 0);

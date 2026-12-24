@@ -33,12 +33,13 @@ final class Updater {
             spin = new ProgressBar(a);
             addView(spin, new LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
             label = new TextView(a);
-            label.setTextSize(13);
+            label.setTextSize(12);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             label.setSingleLine(true);
             label.setTypeface(Typeface.DEFAULT_BOLD);
-            label.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+            label.setPadding(Ui.dp(this, 3), 0, Ui.dp(this, 3), 0);
             addView(label);
-            LayoutParams half = new LayoutParams(0, -1, 1);
+            LayoutParams half = new LayoutParams(0, -1, 1.15f);
             half.setMargins(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
             setLayoutParams(half);
         }

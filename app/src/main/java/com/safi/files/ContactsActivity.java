@@ -35,7 +35,7 @@ public class ContactsActivity extends Activity {
     private final Set<Long> selected = new HashSet<>();
     private final List<Object> rows = new ArrayList<>();   // Entry أو عنوان
     private LinearLayout filters, actions;
-    private TextView title, status;
+    private TextView title, status, dupButton;
     private boolean dups, oldest;
     private File archive;
     private final BaseAdapter adapter = new Rows();
@@ -65,6 +65,7 @@ public class ContactsActivity extends Activity {
             ArchiveActivity.changed = true;   // صفحات الملفات تُفحص عند العودة
             done.run();
         });
+        dupButton = Ui.duplicates(this, updates, () -> { dups = !dups; selected.clear(); show(); });
         page.addView(updates);
 
         filters = new LinearLayout(this);
@@ -147,8 +148,7 @@ public class ContactsActivity extends Activity {
 
     private void show() {
         filters.removeAllViews();
-        filters.addView(Ui.segment(this, "كل الأرقام", "المكررة", dups,
-                on -> { dups = on; selected.clear(); show(); }));
+        Ui.mark(dupButton, dups);
         LinearLayout chips = new LinearLayout(this);
         chips.setPadding(Ui.dp(chips, 8), 0, Ui.dp(chips, 8), 0);
         chips.addView(Ui.chip(this, "الأحدث", !oldest, () -> { oldest = false; show(); }));
