@@ -99,24 +99,6 @@ public class MainActivity extends Activity {
         return out.toString();
     }
 
-    private void showZip(Core.Item item) {
-        thumbs.execute(() -> {
-            List<String> names = Core.zipNames(item.file);
-            runOnUiThread(() -> {
-                if (isFinishing()) return;
-                StringBuilder body = new StringBuilder(summary(names));
-                if (names != null) {
-                    for (int k = 0; k < Math.min(names.size(), 200); k++)
-                        body.append("\n\n• ").append(names.get(k));
-                    if (names.size() > 200) body.append("\n\n… و").append(names.size() - 200).append(" غيرها");
-                }
-                new AlertDialog.Builder(this).setTitle(item.file.getName()).setMessage(body)
-                        .setPositiveButton("فتح", (d, w) -> open(item.file))
-                        .setNegativeButton("إغلاق", null).show();
-            });
-        });
-    }
-
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private final ExecutorService thumbs = Executors.newSingleThreadExecutor();
     private final LruCache<String, Bitmap> cache = new LruCache<String, Bitmap>(16 * 1024 * 1024) {
@@ -801,13 +783,9 @@ public class MainActivity extends Activity {
         opened.merge(key, 1, Integer::sum);
         openedAt.put(key, System.currentTimeMillis());
         adapter.notifyDataSetChanged();
-        String type = Core.type(item.file.getName());
         if (Archive.isSafi(item.file))
             startActivity(new Intent(this, ArchiveActivity.class).putExtra("full", item.file.getPath()));
-        else if (isZip(item.file)) showZip(item);
-        else if (ViewerActivity.handles(type))
-            startActivity(new Intent(this, ViewerActivity.class).putExtra("path", item.file.getPath()));
-        else open(item.file);
+        else startActivity(new Intent(this, ViewerActivity.class).putExtra("path", item.file.getPath()));
     }
 
     private int times(Core.Item item) { return opened.getOrDefault(item.file.getPath() + ":" + item.size, 0); }
@@ -819,13 +797,6 @@ public class MainActivity extends Activity {
         String text = (n == 1 ? "✓" : "✓✓") + " فتحته";
         long last = openedAt.getOrDefault(item.file.getPath() + ":" + item.size, 0L);
         return System.currentTimeMillis() - last < 10 * 60 * 1000 ? text + " • قبل قليل" : text;
-    }
-
-    private void open(File f) {
-        Intent i = new Intent(Intent.ACTION_VIEW)
-                .setDataAndType(OpenProvider.uriFor(f), OpenProvider.mime(f.getName()))
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try { startActivity(i); } catch (Exception e) { toast("لا يوجد تطبيق يفتح هذا الملف"); }
     }
 
     private static final class Header {

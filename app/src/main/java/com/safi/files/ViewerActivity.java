@@ -1,8 +1,20 @@
 package com.safi.files;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.media.MediaScannerConnection;
+import android.os.Environment;
+import android.webkit.WebResourceResponse;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
@@ -24,7 +36,7 @@ import java.nio.file.Files;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** عارض داخلي: صور، PDF، فيديو، صوت، نصوص، صفحات ويب. */
+/** عارض داخلي لكل ما يمكن عرضه، وأسفله: إبقاء، تغيير الاسم، حذف. */
 public class ViewerActivity extends Activity {
     private static final int TEXT_LIMIT = 500 * 1024, HTML_LIMIT = 8 * 1024 * 1024;
     private final ExecutorService render = Executors.newSingleThreadExecutor();
@@ -32,19 +44,14 @@ public class ViewerActivity extends Activity {
     private PdfRenderer pdf;
     private WebView web;
     private VideoView player;
+    private LinearLayout content;
+    private ZipFile zip;
     private File file;
-
-    static boolean handles(String type) {
-        switch (type) {
-            case "IMG": case "SVG": case "PDF": case "VID": case "AUDIO":
-            case "TXT": case "JSON": case "CODE": case "HTML": case "MHT": return true;
-            default: return false;
-        }
-    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        file = new File(String.valueOf(getIntent().getStringExtra("path")));
+        String path = b != null && b.getString("path") != null ? b.getString("path") : getIntent().getStringExtra("path");
+        file = new File(String.valueOf(path));
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -55,20 +62,272 @@ public class ViewerActivity extends Activity {
         name.setMaxLines(2);
         name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(Ui.chip(this, "تطبيق آخر", false, this::external));
+        boolean temp = getIntent().getBooleanExtra("temp", false);   // ملف أُخرج من داخل ZIP
+        if (!temp) top.addView(Ui.chip(this, "تطبيق آخر", false, this::external));
         page.addView(top);
         setContentView(page);
 
-        String type = Core.type(file.getName());
+        String type = Core.type(file.getName()), name2 = file.getName(), ext = Reader.ext(name2);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        page.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (!temp && file.isFile() && !file.getPath().contains("/" + Archive.DIR + "/")) actions(page);
         try {
             if (!file.isFile()) throw new IOException("missing");
-            if (type.equals("PDF")) showPdf(page);
-            else if (type.equals("VID") || type.equals("AUDIO")) play(page);
-            else if (type.equals("TXT") || type.equals("JSON") || type.equals("CODE")) showText(page);
-            else showWeb(page, type);
+            if (type.equals("PDF")) showPdf(content);
+            else if (type.equals("VID") || type.equals("AUDIO")) play(content);
+            else if (Reader.page(name2)) showDocument(content);
+            else if (ext.equals("epub")) showBook(content);
+            else if (ext.equals("zip") || ext.equals("skill") && isZip()) showZip(content);
+            else if (type.equals("TXT") || type.equals("JSON") || type.equals("CODE") || type.equals("SKILL")
+                    || ext.matches("log|ini|srt|vtt|yml|yaml")) showText(content);
+            else if (type.equals("FONT")) showFont(content);
+            else if (ext.equals("apk")) showApk(content);
+            else if (ext.equals("heic") || ext.equals("avif")) showPicture(content);
+            else if (ext.startsWith("tif")) unsupported(content, "لا أستطيع عرض صور TIFF داخل صافي.", temp);
+            else if (type.equals("IMG") || type.equals("SVG") || type.equals("HTML") || type.equals("MHT")) showWeb(content, type);
+            else unsupported(content, "لا أستطيع عرض هذا النوع داخل صافي.", temp);
         } catch (Exception | OutOfMemoryError e) {
-            page.addView(Ui.text(this, "تعذر عرض الملف هنا. جرّب «تطبيق آخر».", 16));
+            content.removeAllViews();
+            unsupported(content, "تعذر عرض الملف هنا.", temp);
         }
+    }
+
+    private void unsupported(LinearLayout page, String why, boolean temp) {
+        TextView t = Ui.text(this, why, 16);
+        t.setGravity(Gravity.CENTER);
+        page.addView(t, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (!temp) page.addView(Ui.chip(this, "فتح بتطبيق آخر", true, this::external));
+    }
+
+    /** أزرار أسفل الملف: إبقاء، تغيير الاسم، حذف إلى الأرشيف. */
+    private void actions(LinearLayout page) {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setPadding(Ui.dp(bar, 8), Ui.dp(bar, 4), Ui.dp(bar, 8), Ui.dp(bar, 4));
+        String[] labels = {"إبقاء", "تغيير الاسم", "حذف"};
+        Runnable[] jobs = {this::finish, this::rename, this::delete};
+        for (int k = 0; k < 3; k++) {
+            Runnable job = jobs[k];
+            TextView t = Ui.chip(this, labels[k], k == 0, job);
+            t.setGravity(Gravity.CENTER);
+            LinearLayout holder = new LinearLayout(this);
+            holder.setGravity(Gravity.CENTER);
+            holder.addView(t);
+            bar.addView(holder, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        page.addView(bar);
+    }
+
+    private void rename() {
+        String old = file.getName();
+        int dot = old.lastIndexOf('.');
+        String ext = dot > 0 ? old.substring(dot) : "";
+        EditText input = new EditText(this);
+        input.setText(dot > 0 ? old.substring(0, dot) : old);
+        new AlertDialog.Builder(this).setTitle("الاسم الجديد").setView(input)
+                .setPositiveButton("حفظ", (d, w) -> {
+                    String s = input.getText().toString().trim();
+                    File to = new File(file.getParentFile(), s + ext);
+                    if (s.isEmpty() || s.contains("/") || s.startsWith(".") || to.exists() || !file.renameTo(to)) {
+                        toast("تعذرت التسمية");
+                        return;
+                    }
+                    changed(file, to);
+                    file = to;
+                    recreate();
+                })
+                .setNegativeButton("إلغاء", null).show();
+    }
+
+    private void delete() {
+        new AlertDialog.Builder(this).setMessage("حذف هذا الملف؟\nينتقل إلى الأرشيف، وترجعه متى شئت.")
+                .setPositiveButton("نعم", (d, w) -> {
+                    if (player != null) player.stopPlayback();
+                    if (Archive.add(Environment.getExternalStorageDirectory(), file) == null) {
+                        toast("تعذر الحذف");
+                        return;
+                    }
+                    changed(file);
+                    toast("نُقل إلى الأرشيف");
+                    finish();
+                })
+                .setNegativeButton("إلغاء", null).show();
+    }
+
+    private void changed(File... files) {
+        for (File f : files)
+            MediaScannerConnection.scanFile(getApplicationContext(), new String[]{f.getAbsolutePath()}, null, null);
+        ArchiveActivity.changed = true;   // لتعيد الصفحة الرئيسية الفحص
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+
+    private WebView reading(LinearLayout page) {
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setBlockNetworkLoads(true);
+        s.setJavaScriptEnabled(false);
+        page.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        return web;
+    }
+
+    /** أوفيس وRTF وCSV وجهات الاتصال: النص والجداول. */
+    private void showDocument(LinearLayout page) {
+        WebView view = reading(page);
+        render.execute(() -> {
+            String html;
+            try {
+                html = Reader.html(file);
+            } catch (Exception | OutOfMemoryError e) {
+                html = null;
+            }
+            String done = html;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                if (done == null) {
+                    page.removeAllViews();
+                    unsupported(page, "تعذر عرض الملف هنا.", getIntent().getBooleanExtra("temp", false));
+                } else view.loadDataWithBaseURL("https://doc.safi.invalid/", done, "text/html", "UTF-8", null);
+            });
+        });
+    }
+
+    private void showBook(LinearLayout page) throws Exception {
+        Reader.Book book = Reader.book(file);
+        zip = Reader.zip(file);
+        TextView head = Ui.text(this, (book.title.isEmpty() ? file.getName() : book.title)
+                + (book.author.isEmpty() ? "" : "\n" + book.author), 15);
+        head.setGravity(Gravity.CENTER);
+        head.setMaxLines(3);
+        page.addView(head);
+        WebView view = reading(page);
+        view.getSettings().setBlockNetworkLoads(false);   // كل الطلبات تُلبّى من داخل الكتاب فقط، انظر أدناه
+        view.getSettings().setLayoutAlgorithm(WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING);
+        String host = "https://book.safi.invalid/";
+        view.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                try {
+                    String path = String.valueOf(r.getUrl().getPath()).substring(1);
+                    ZipEntry entry = "book.safi.invalid".equals(r.getUrl().getHost()) ? zip.getEntry(path) : null;
+                    if (entry != null) {
+                        String mime = path.endsWith("html") || path.endsWith(".htm") ? "application/xhtml+xml"
+                                : OpenProvider.mime(path);
+                        if (path.endsWith(".htm") || path.endsWith(".html")) mime = "text/html";
+                        return new WebResourceResponse(mime, null, zip.getInputStream(entry));
+                    }
+                } catch (Exception ignored) { }
+                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+            }
+        });
+        SharedPreferences places = getSharedPreferences("books", MODE_PRIVATE);   // آخر فصل قرأته
+        String key = file.getName() + ":" + file.length();
+        int[] at = {Math.min(places.getInt(key, 0), book.chapters.size() - 1)};
+        int[] zoom = {places.getInt("zoom", 110)};
+        TextView count = Ui.text(this, "", 14);
+        Runnable load = () -> {
+            view.getSettings().setTextZoom(zoom[0]);
+            view.loadUrl(host + Uri.encode(book.chapters.get(at[0]), "/"));
+            count.setText(" " + (at[0] + 1) + " / " + book.chapters.size() + " ");
+            places.edit().putInt(key, at[0]).putInt("zoom", zoom[0]).apply();
+        };
+        LinearLayout tools = new LinearLayout(this);
+        tools.setGravity(Gravity.CENTER);
+        tools.addView(Ui.chip(this, "السابق", false, () -> { if (at[0] > 0) { at[0]--; load.run(); } }));
+        tools.addView(count);
+        tools.addView(Ui.chip(this, "التالي", false, () -> {
+            if (at[0] < book.chapters.size() - 1) { at[0]++; load.run(); }
+        }));
+        tools.addView(Ui.chip(this, "خط +", false, () -> {
+            zoom[0] = Math.min(220, zoom[0] + 15);
+            view.getSettings().setTextZoom(zoom[0]);
+            places.edit().putInt("zoom", zoom[0]).apply();
+        }));
+        tools.addView(Ui.chip(this, "خط −", false, () -> {
+            zoom[0] = Math.max(80, zoom[0] - 15);
+            view.getSettings().setTextZoom(zoom[0]);
+            places.edit().putInt("zoom", zoom[0]).apply();
+        }));
+        page.addView(tools);
+        load.run();
+    }
+
+    private boolean isZip() {
+        try (ZipFile ignored = Reader.zip(file)) { return true; } catch (Exception e) { return false; }
+    }
+
+    /** محتوى ZIP: اضغط أي ملف ليُعرض دون فك الباقي. */
+    private void showZip(LinearLayout page) throws IOException {
+        List<String> names = Core.zipNames(file);
+        if (names == null) throw new IOException("zip");
+        page.addView(Ui.text(this, names.isEmpty() ? "فارغ" : names.size() + " ملف، اضغط أيها لعرضه", 14));
+        ListView list = new ListView(this);
+        list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, names));
+        list.setOnItemClickListener((parent, v, p, id) -> render.execute(() -> {
+            File out;
+            try {
+                File dir = new File(getCacheDir(), "peek");
+                File[] old = dir.listFiles();
+                if (old != null) for (File f : old) f.delete();
+                out = Reader.extract(file, names.get(p), dir);
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("تعذر فتحه (قد يكون محميًا بكلمة سر أو كبيرًا جدًا)"));
+                return;
+            }
+            runOnUiThread(() -> startActivity(new Intent(this, ViewerActivity.class)
+                    .putExtra("path", out.getPath()).putExtra("temp", true)));
+        }));
+        page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    private void showPicture(LinearLayout page) throws IOException {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getPath(), o);
+        o.inSampleSize = 1;
+        while (Math.max(o.outWidth, o.outHeight) / o.inSampleSize > 2048) o.inSampleSize *= 2;
+        o.inJustDecodeBounds = false;
+        Bitmap bitmap = BitmapFactory.decodeFile(file.getPath(), o);
+        if (bitmap == null) throw new IOException("image");
+        ImageView image = new ImageView(this);
+        image.setImageBitmap(bitmap);
+        page.addView(image, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    private void showFont(LinearLayout page) {
+        Typeface font = Typeface.createFromFile(file);
+        String sample = "أبجد هوز حطي كلمن سعفص قرشت ثخذ ضظغ\nبسم الله الرحمن الرحيم\n\n"
+                + "ABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz\n0123456789 ٠١٢٣٤٥٦٧٨٩";
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout lines = new LinearLayout(this);
+        lines.setOrientation(LinearLayout.VERTICAL);
+        for (int size : new int[]{32, 22, 16}) {
+            TextView t = Ui.text(this, sample, size);
+            t.setTypeface(font);
+            lines.addView(t);
+        }
+        scroll.addView(lines);
+        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    private void showApk(LinearLayout page) throws Exception {
+        PackageManager packages = getPackageManager();
+        PackageInfo info = packages.getPackageArchiveInfo(file.getPath(), 0);
+        info.applicationInfo.sourceDir = info.applicationInfo.publicSourceDir = file.getPath();
+        String installed = "غير مثبت";
+        try {
+            installed = "مثبت، الإصدار " + packages.getPackageInfo(info.packageName, 0).versionName;
+        } catch (PackageManager.NameNotFoundException notInstalled) { }
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(info.applicationInfo.loadIcon(packages));
+        page.addView(icon, new LinearLayout.LayoutParams(Ui.dp(icon, 96), Ui.dp(icon, 96)));
+        TextView t = Ui.text(this, info.applicationInfo.loadLabel(packages) + "\nالإصدار: " + info.versionName
+                + "\n" + info.packageName + "\n" + installed, 16);
+        page.addView(t, new LinearLayout.LayoutParams(-1, 0, 1));
     }
 
     private void external() {
@@ -205,6 +464,11 @@ public class ViewerActivity extends Activity {
         page.addView(tools);
     }
 
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("path", file.getPath());   // يبقى الاسم الجديد بعد إعادة التسمية
+    }
+
     @Override protected void onPause() {
         super.onPause();
         if (player != null) player.pause();
@@ -225,6 +489,7 @@ public class ViewerActivity extends Activity {
         });
         render.shutdown();
         if (web != null) web.destroy();
+        try { if (zip != null) zip.close(); } catch (IOException ignored) { }
         super.onDestroy();
     }
 }

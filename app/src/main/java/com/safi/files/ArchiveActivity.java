@@ -481,9 +481,7 @@ public class ArchiveActivity extends Activity {
             };
             box.setOnClickListener(toggle);
             line.setOnClickListener(toggle);
-            String type = Core.type(f.getName());
-            if (ViewerActivity.handles(type))
-                line.addView(Ui.chip(ArchiveActivity.this, "عرض", false, () -> startActivity(
+            line.addView(Ui.chip(ArchiveActivity.this, "عرض", false, () -> startActivity(
                         new Intent(ArchiveActivity.this, ViewerActivity.class).putExtra("path", f.getPath()))));
             return line;
         }
