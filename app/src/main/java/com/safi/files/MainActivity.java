@@ -1054,7 +1054,18 @@ public class MainActivity extends Activity {
 
     private static final String SAFI = "✅ أرشيف صافي: اضغط للاستعادة";
 
+    /** يلوّن علامة الفتح وسطرها بالعشبي. */
     private static CharSequence paint(String details) {
+        CharSequence base = paintSafi(details);
+        int at = details.indexOf('✓');
+        if (at < 0) return base;
+        int stop = details.indexOf('\n', at);
+        SpannableString s = new SpannableString(base);
+        s.setSpan(new ForegroundColorSpan(Ui.GREEN), at, stop < 0 ? details.length() : stop, 0);
+        return s;
+    }
+
+    private static CharSequence paintSafi(String details) {
         int at = details.indexOf(SAFI);
         if (at < 0) return details;
         SpannableString s = new SpannableString(details);
