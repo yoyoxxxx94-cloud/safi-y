@@ -35,9 +35,9 @@ public class ArchiveActivity extends Activity {
     static boolean changed;
     private final ExecutorService work = Executors.newSingleThreadExecutor();
     private final Map<String, List<File>> kinds = new LinkedHashMap<>();
-    private final Set<String> expanded = new HashSet<>();
+    private String opened;                                 // الصنف المفتوح، واحد فقط
     private final Set<File> selected = new HashSet<>();
-    private final List<Object> rows = new ArrayList<>();   // String رمز الصنف، أو File، أو File[] لصف شبكة
+    private final List<Object> rows = new ArrayList<>();   // String رمز الصنف، أو ALL، أو File، أو File[]، أو BUTTONS
     private int order;                                      // 0 الأحدث، 1 الأقدم، 2 الأصغر، 3 الأكبر
     private LinearLayout sorts;
     private final ExecutorService thumbs = Executors.newSingleThreadExecutor();
@@ -50,14 +50,15 @@ public class ArchiveActivity extends Activity {
     private boolean busy;
     private TextView status;
     private String full;          // ملف أرشيف صافي في الجوال ينتظر الاستعادة
-    private CheckBox everything;
-    private LinearLayout actions;
+    private LinearLayout actions;    // نسخة ثابتة حين تكون أزرار الصنف خارج الشاشة
+    private ListView list;
+    private static final Object ALL = new Object(), BUTTONS = new Object();
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         root = Environment.getExternalStorageDirectory();
         String open = getIntent().getStringExtra("open");
-        if (open != null) expanded.add(open);
+        opened = open;
         if (b == null) {
             incoming = shared(getIntent());
             full = getIntent().getStringExtra("full");
@@ -67,48 +68,39 @@ public class ArchiveActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         Ui.paper(this, page);
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        int pad = Ui.dp(top, 8);
-        top.setPadding(pad, pad, pad, pad / 2);
-        TextView title = Ui.text(this, "الأرشيف", 24);
-        Ui.gradientText(title);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setVisibility(View.INVISIBLE);   // زر التحديث يحمل الاسم
-        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(Ui.chip(this, "استيراد", false, this::pick));
-        page.addView(top);
+        page.setPadding(0, Ui.dp(page, 8), 0, 0);
         LinearLayout updates = Updater.bar(this, "الأرشيف", R.drawable.nav_more, done -> {
             reload();
             changed = true;
             done.run();
         });
+        TextView bring = Ui.text(this, "استيراد", 13);
+        bring.setGravity(Gravity.CENTER);
+        bring.setSingleLine(true);
+        bring.setTypeface(Typeface.DEFAULT_BOLD);
+        bring.setOnClickListener(v -> pick());
+        Ui.mark(bring, false);
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, -1, 0.45f);
+        half.setMargins(Ui.dp(bring, 4), 0, Ui.dp(bring, 4), 0);
+        updates.addView(bring, half);
         page.addView(updates);
 
-        LinearLayout info = new LinearLayout(this);
-        info.setGravity(Gravity.CENTER_VERTICAL);
-        everything = new CheckBox(this);
-        Ui.tick(everything);
-        everything.setText("تحديد الكل");
-        everything.setOnClickListener(v -> {
-            selected.clear();
-            if (everything.isChecked())
-                for (List<File> files : kinds.values()) selected.addAll(files);
-            refresh();
-        });
-        info.addView(everything);
         status = Ui.text(this, "", 14);
-        info.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
-        page.addView(info);
+        status.setGravity(Gravity.CENTER);
+        page.addView(status);
 
         sorts = new LinearLayout(this);
         sorts.setGravity(Gravity.CENTER);
         page.addView(sorts);
 
-        ListView list = new ListView(this);
+        list = new ListView(this);
         list.setAdapter(adapter);
         list.setDividerHeight(0);
         list.setSelector(android.R.color.transparent);
+        list.setOnScrollListener(new AbsListView.OnScrollListener() {
+            @Override public void onScrollStateChanged(AbsListView v, int state) { }
+            @Override public void onScroll(AbsListView v, int first, int visible, int total) { pin(); }
+        });
         page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
         actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
@@ -172,13 +164,14 @@ public class ArchiveActivity extends Activity {
     private void offer(Uri uri) {
         new AlertDialog.Builder(this)
                 .setMessage("أرشيف صافي. ماذا تريد؟\n\nالاستعادة الكاملة ترجع كل ملف إلى مكانه الأصلي.")
-                .setPositiveButton("استعادة كاملة", (d, w) -> importFrom(uri, true))
+                .setPositiveButton("استعادة كاملة", (d, w) -> withContacts(() -> importFrom(uri, true)))
                 .setNeutralButton("إلى الأرشيف فقط", (d, w) -> importFrom(uri, false))
                 .setNegativeButton("إلغاء", null).show();
     }
 
     @Override public void onBackPressed() {
         if (!selected.isEmpty()) { selected.clear(); refresh(); }
+        else if (opened != null) open(null);
         else super.onBackPressed();
     }
 
@@ -215,36 +208,50 @@ public class ArchiveActivity extends Activity {
 
     private void refresh() {
         rows.clear();
-        int total = 0;
-        boolean whole = !kinds.isEmpty();
+        if (!kinds.containsKey(opened)) opened = null;
         for (Map.Entry<String, List<File>> k : kinds.entrySet()) {
-            rows.add(k.getKey());
-            if (expanded.contains(k.getKey())) {
-                List<File> files = new ArrayList<>(k.getValue());
-                files.sort(sorting());
-                String kind = k.getKey();
-                int n = columns(kind);
-                if (MainActivity.gridded(kind) && (n > 1 || !kind.equals("AUDIO")))
-                    for (int at = 0; at < files.size(); at += n)
-                        rows.add(files.subList(at, Math.min(at + n, files.size())).toArray(new File[0]));
-                else rows.addAll(files);
-            }
-            total += k.getValue().size();
-            whole &= selected.containsAll(k.getValue());
+            String kind = k.getKey();
+            rows.add(kind);
+            if (!kind.equals(opened)) continue;
+            rows.add(ALL);
+            List<File> files = new ArrayList<>(k.getValue());
+            files.sort(sorting());
+            int n = columns(kind);
+            if (MainActivity.gridded(kind) && (n > 1 || !kind.equals("AUDIO")))
+                for (int at = 0; at < files.size(); at += n)
+                    rows.add(files.subList(at, Math.min(at + n, files.size())).toArray(new File[0]));
+            else rows.addAll(files);
+            rows.add(BUTTONS);
         }
         showSorts();
         adapter.notifyDataSetChanged();
-        everything.setVisibility(kinds.isEmpty() ? View.GONE : View.VISIBLE);
-        everything.setChecked(whole);
-        if (!busy)
-            status.setText(kinds.isEmpty() ? "الأرشيف فارغ. كل ما تحذفه يظهر هنا."
-                    : selected.isEmpty() ? total + " ملف. اضغط الصنف لعرضه"
-                    : "تم تحديد " + selected.size() + " • " + size(chosen()));
+        if (!busy) status.setText(kinds.isEmpty() ? "الأرشيف فارغ. كل ما تحذفه يظهر هنا." : "");
+        status.setVisibility(status.length() == 0 ? View.GONE : View.VISIBLE);
         actions.removeAllViews();
-        if (kinds.isEmpty()) return;
-        actions.addView(button(R.drawable.act_export, "تصدير", Ui.SKY, this::export));
-        actions.addView(button(R.drawable.act_restore, "استرجاع", Ui.SKY, this::restore));
-        actions.addView(button(R.drawable.act_delete, "حذف نهائي", Ui.ROSE, this::delete));
+        if (opened != null) fill(actions);
+        list.post(this::pin);
+    }
+
+    /** فتح صنف أو إغلاقه يمسح علامات الصح. */
+    private void open(String kind) {
+        opened = kind;
+        selected.clear();
+        refresh();
+    }
+
+    private void fill(LinearLayout bar) {
+        bar.addView(button(R.drawable.act_restore, "استرجاع", Ui.SKY, this::restore));
+        bar.addView(button(R.drawable.act_export, "تصدير", Ui.SKY, this::export));
+        bar.addView(button(R.drawable.act_delete, "حذف نهائي", Ui.ROSE, this::delete));
+    }
+
+    /** الأزرار داخل الصنف، وتثبت أسفل الشاشة فقط حين يطول الصنف فلا تظهر. */
+    private void pin() {
+        if (actions == null) return;
+        int at = rows.indexOf(BUTTONS), last = list.getLastVisiblePosition();
+        boolean away = at >= 0 && last >= 0 && at > last && !selected.isEmpty();
+        int want = away ? View.VISIBLE : View.GONE;
+        if (actions.getVisibility() != want) actions.setVisibility(want);
     }
 
     private Comparator<File> sorting() {
@@ -356,7 +363,7 @@ public class ArchiveActivity extends Activity {
 
     private TextView button(int picture, String label, int[] colors, Runnable click) {
         TextView b = Ui.action(this, picture, label, colors, () -> {
-            if (selected.isEmpty()) message("حدد أولًا: علامة صح على «تحديد الكل» أو على صنف.");
+            if (selected.isEmpty()) message("حدد أولًا: علامة صح على «تحديد الكل» أو على ملف.");
             else click.run();
         });
         b.setEnabled(!busy);   // ثابتة لا تختفي
@@ -378,6 +385,7 @@ public class ArchiveActivity extends Activity {
         busy = true;
         refresh();
         status.setText(doing);
+        status.setVisibility(View.VISIBLE);
     }
 
     private File downloads() {
@@ -448,70 +456,77 @@ public class ArchiveActivity extends Activity {
         try { startActivity(Intent.createChooser(i, "مشاركة")); } catch (Exception e) { message("تعذرت المشاركة."); }
     }
 
+    private Runnable afterPermission;
+
+    /** الأرقام تحتاج إذن جهات الاتصال. */
+    private void withContacts(Runnable then) {
+        if (Phonebook.permitted(this)) { then.run(); return; }
+        afterPermission = then;
+        requestPermissions(Phonebook.PERMISSIONS, 5);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (code != 5 || afterPermission == null) return;
+        Runnable then = afterPermission;
+        afterPermission = null;
+        then.run();
+    }
+
     private void restore() {
         List<File> picked = chosen();
         boolean numbers = false;
         for (File f : picked) numbers |= f.getParentFile().getName().equals("NUM");
+        boolean contacts = numbers;
         confirm("استرجاع " + picked.size() + "؟"
-                + (numbers ? "\nالأرقام تُفتح في تطبيق جهات الاتصال لتستوردها." : ""), () -> {
-            start("جارٍ الاسترجاع…");
-            work.execute(() -> {
-                String text = bringBack(picked);
-                runOnUiThread(() -> {
-                    busy = false;
-                    selected.clear();
-                    reload();
-                    finishRestore(text);
+                + (contacts ? "\nترجع الأسماء إلى جهات الاتصال في الجوال." : ""), () -> {
+            Runnable go = () -> {
+                start("جارٍ الاسترجاع…");
+                work.execute(() -> {
+                    String text = bringBack(picked);
+                    runOnUiThread(() -> {
+                        busy = false;
+                        selected.clear();
+                        reload();
+                        finishRestore(text);
+                    });
                 });
-            });
+            };
+            if (contacts) withContacts(go); else go.run();
         });
     }
 
-    private File pendingCards;
-
-    /** يرجع الملفات إلى أماكنها ويجمع الأرقام. يعمل في الخلفية. */
+    /** يرجع الملفات إلى أماكنها والأسماء إلى الدليل. يعمل في الخلفية. */
     private String bringBack(List<File> picked) {
-        List<File> numbers = new ArrayList<>();
-        int done = 0, files = 0;
+        int done = 0;
+        boolean noPermission = false;
         for (File f : picked) {
-            if (f.getParentFile().getName().equals("NUM")) { numbers.add(f); continue; }
-            files++;
+            if (f.getParentFile().getName().equals("NUM")) {
+                if (!Phonebook.permitted(this)) noPermission = true;
+                else if (card(f)) done++;
+                continue;
+            }
             File to = Archive.restore(root, f);
             if (to == null) continue;
             done++;
             MediaScannerConnection.scanFile(getApplicationContext(), new String[]{to.getAbsolutePath()}, null, null);
         }
         if (done > 0) changed = true;
-        pendingCards = numbers.isEmpty() ? null : join(numbers);
-        String text = files > 0 ? "استُرجع " + done + " من " + files : "";
-        if (!numbers.isEmpty() && pendingCards == null) text += "\nتعذر تجهيز الأرقام.";
-        return text;
+        return "رجع " + done + " من " + picked.size()
+                + (noPermission ? "\nالأسماء بقيت في الأرشيف: لم يُمنح إذن جهات الاتصال." : "");
+    }
+
+    /** لا تُحذف نسخة الأرشيف إلا إذا رجعت كل أسمائها كاملة. */
+    private boolean card(File f) {
+        try (InputStream in = new FileInputStream(f)) {
+            Phonebook.Result r = Phonebook.add(getContentResolver(), Phonebook.read(in), false);
+            if (r.added == 0 || r.failed > 0) return false;
+        } catch (IOException e) { return false; }
+        f.delete();
+        return true;
     }
 
     private void finishRestore(String text) {
-        if (!text.isEmpty()) Toast.makeText(this, text, Toast.LENGTH_LONG).show();
-        if (pendingCards != null) openCards(pendingCards);
-        pendingCards = null;
-    }
-
-    /** يجمع بطاقات vcf في ملف واحد. تبقى في الأرشيف حتى تحذفها. */
-    private File join(List<File> cards) {
-        File dir = new File(root, Archive.DIR + "/" + Archive.OUT);
-        if (!dir.isDirectory() && !dir.mkdirs()) return null;
-        File to = new File(dir, "numbers.vcf");
-        try (OutputStream out = new FileOutputStream(to)) {
-            for (File f : cards) {
-                Files.copy(f.toPath(), out);
-                out.write('\n');
-            }
-            return to;
-        } catch (IOException e) { return null; }
-    }
-
-    private void openCards(File f) {
-        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(OpenProvider.uriFor(f), "text/x-vcard")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try { startActivity(i); } catch (Exception e) { message("لا يوجد تطبيق يستورد جهات الاتصال."); }
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show();
     }
 
     private void delete() {
@@ -569,64 +584,94 @@ public class ArchiveActivity extends Activity {
 
         @Override public View getView(int p, View old, ViewGroup parent) {
             Object row = rows.get(p);
+            if (row instanceof String) return header((String) row);
+            if (row == BUTTONS) {
+                LinearLayout bar = new LinearLayout(ArchiveActivity.this);
+                bar.setGravity(Gravity.CENTER);
+                fill(bar);
+                return part(bar, 2, 8);
+            }
             if (row instanceof File[]) {
                 File[] files = (File[]) row;
-                return tiles(files, files[0].getParentFile().getName(), parent.getWidth());
+                int inside = parent.getWidth() - 2 * Ui.dp(parent, 14);
+                LinearLayout holder = new LinearLayout(ArchiveActivity.this);
+                holder.addView(tiles(files, opened, inside));
+                return part(holder, 1, 4);
             }
             LinearLayout line = new LinearLayout(ArchiveActivity.this);
             line.setGravity(Gravity.CENTER_VERTICAL);
-            int pad = Ui.dp(line, 8);
-            line.setPadding(pad, pad / 2, pad, pad / 2);
             CheckBox box = new CheckBox(ArchiveActivity.this);
             Ui.tick(box);
             box.setFocusable(false);
             line.addView(box);
-            if (row instanceof String) {
-                String kind = (String) row;
-                List<File> files = kinds.get(kind);
-                String label = kind;
-                for (String[] k : Archive.KINDS) if (k[0].equals(kind)) label = k[1];
-                TextView t = Ui.text(ArchiveActivity.this, (expanded.contains(kind) ? "▾ " : "◂ ")
-                        + label + " (" + files.size() + ") • " + size(files), 17);
+            if (row == ALL) {
+                List<File> files = kinds.get(opened);
+                TextView t = Ui.text(ArchiveActivity.this, "تحديد الكل", 15);
+                t.setTextColor(Ui.BLUE);
                 t.setTypeface(Typeface.DEFAULT_BOLD);
                 line.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-                if (MainActivity.gridded(kind) && expanded.contains(kind))   // ضغطة: 1 ثم 2 ثم 3 ثم 4
-                    line.addView(Ui.chip(ArchiveActivity.this, "▦ " + columns(kind), false, () -> {
-                        getSharedPreferences("view", MODE_PRIVATE).edit()
-                                .putInt("arch_cols_" + kind, columns(kind) % 4 + 1).apply();
-                        refresh();
-                    }));
-                Ui.card(line);
                 box.setChecked(selected.containsAll(files));
-                box.setOnClickListener(v -> {
-                    if (box.isChecked()) selected.addAll(files); else selected.removeAll(files);
+                View.OnClickListener all = v -> {
+                    if (selected.containsAll(files)) selected.clear(); else selected.addAll(files);
                     refresh();
-                });
-                line.setOnClickListener(v -> {
-                    if (!expanded.remove(kind)) expanded.add(kind);
-                    refresh();
-                });
-                return line;
+                };
+                box.setOnClickListener(all);
+                line.setOnClickListener(all);
+                return part(line, 1, 8);
             }
             File f = (File) row;
-            TextView t = Ui.text(ArchiveActivity.this,
-                    "", 15);
+            TextView t = Ui.text(ArchiveActivity.this, "", 15);
             t.setText(Ui.red(f.getName() + "\n" + (f.length() == 0 ? Ui.ZERO
                     : Formatter.formatShortFileSize(ArchiveActivity.this, f.length()))));
             t.setSingleLine(false);
             t.setMaxLines(3);
             t.setEllipsize(TextUtils.TruncateAt.END);
             line.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-            Ui.card(line);
             box.setChecked(selected.contains(f));
-            View.OnClickListener toggle = v -> {
-                if (!selected.remove(f)) selected.add(f);
-                refresh();
-            };
+            View.OnClickListener toggle = v -> toggle(f);
             box.setOnClickListener(toggle);
             line.setOnClickListener(toggle);
-            line.addView(Ui.chip(ArchiveActivity.this, "عرض", false, () -> startActivity(
-                        new Intent(ArchiveActivity.this, ViewerActivity.class).putExtra("path", f.getPath()))));
+            line.addView(Ui.chip(ArchiveActivity.this, "عرض", false, () -> view(f)));
+            return part(line, 1, 8);
+        }
+
+        private View header(String kind) {
+            boolean on = kind.equals(opened);
+            List<File> files = kinds.get(kind);
+            String label = kind;
+            for (String[] k : Archive.KINDS) if (k[0].equals(kind)) label = k[1];
+            LinearLayout line = new LinearLayout(ArchiveActivity.this);
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView arrow = new ImageView(ArchiveActivity.this);
+            arrow.setImageResource(on ? R.drawable.arrow_up : R.drawable.arrow_down);
+            arrow.setScaleType(ImageView.ScaleType.CENTER);
+            arrow.setBackground(Ui.box(arrow, 0xFFE5EEFA, 17, 0));
+            line.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(line, 34), Ui.dp(line, 34)));   // أول عنصر: يمينًا
+            TextView t = Ui.text(ArchiveActivity.this, label + " (" + files.size() + ") • " + size(files), 17);
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            line.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            if (on && MainActivity.gridded(kind))   // ضغطة: 1 ثم 2 ثم 3 ثم 4
+                line.addView(Ui.chip(ArchiveActivity.this, "▦ " + columns(kind), false, () -> {
+                    getSharedPreferences("view", MODE_PRIVATE).edit()
+                            .putInt("arch_cols_" + kind, columns(kind) % 4 + 1).apply();
+                    refresh();
+                }));
+            line.setOnClickListener(v -> open(on ? null : kind));
+            return part(line, on ? 0 : 3, 12);
+        }
+
+        /** أجزاء بطاقة الصنف: 0 رأسها، 1 وسطها، 2 آخرها، 3 بطاقة مغلقة. */
+        private View part(LinearLayout line, int where, int inner) {
+            float r = Ui.dp(line, 20);
+            float top = where == 0 || where == 3 ? r : 0, bottom = where >= 2 ? r : 0;
+            android.graphics.drawable.GradientDrawable white = new android.graphics.drawable.GradientDrawable();
+            white.setColor(0xE6FFFFFF);
+            white.setCornerRadii(new float[]{top, top, top, top, bottom, bottom, bottom, bottom});
+            int side = Ui.dp(line, 10), gap = Ui.dp(line, 4);
+            int above = top > 0 ? gap : 0, below = bottom > 0 ? gap : 0;
+            line.setBackground(new android.graphics.drawable.InsetDrawable(white, side, above, side, below));
+            int pad = Ui.dp(line, inner), edge = side + Ui.dp(line, where == 1 && inner == 4 || where == 2 ? 4 : 14);
+            line.setPadding(edge, pad / 2 + above, edge, pad / 2 + below);
             return line;
         }
     }

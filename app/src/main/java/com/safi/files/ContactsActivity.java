@@ -240,14 +240,33 @@ public class ContactsActivity extends Activity {
         }
     }
 
-    private void openCard(Uri uri) {
-        Intent i = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "text/x-vcard")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try { startActivity(i); } catch (Exception e) { toast("لا يوجد تطبيق يستورد جهات الاتصال"); }
+    /** يقرأ الملف ويسأل، ثم يضيف الأسماء إلى الجوال مباشرة. */
+    private void importCards(Uri uri) {
+        if (!permitted()) { requestPermissions(Phonebook.PERMISSIONS, 2); return; }
+        List<List<VCard.Field>> cards;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            cards = Phonebook.read(in);
+        } catch (Exception e) { toast("تعذر قراءة الملف"); return; }
+        if (cards.isEmpty()) { toast("لا توجد أسماء في هذا الملف"); return; }
+        new AlertDialog.Builder(this)
+                .setMessage("استيراد " + cards.size() + " جهة إلى الجوال؟")
+                .setPositiveButton("نعم", (d, w) -> {
+                    status.setText("جارٍ الاستيراد…");
+                    new Thread(() -> {
+                        Phonebook.Result r = Phonebook.add(getContentResolver(), cards, true);
+                        runOnUiThread(() -> {
+                            if (isDestroyed()) return;
+                            toast("استُورد " + r.added + (r.same > 0 ? " • موجود من قبل " + r.same : "")
+                                    + (r.failed > 0 ? " • تعذر " + r.failed : ""));
+                            reload();
+                        });
+                    }).start();
+                })
+                .setNegativeButton("إلغاء", null).show();
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
-        if (code == 3 && result == RESULT_OK && data != null) openCard(data.getData());
+        if (code == 3 && result == RESULT_OK && data != null) importCards(data.getData());
     }
 
     private void ask() {
