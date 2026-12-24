@@ -69,6 +69,33 @@ public class MainActivity extends Activity {
             {"FONT", "خطوط", "ملفات ttf وotf."},
             {"OTHER", "ملفات أخرى", "أنواع غير معروفة أو بلا امتداد. اضغط الملف لتختار تطبيقًا يفتحه."}};
 
+    private static int icon(String section) {
+        switch (section) {
+            case "LEFT": return R.drawable.cat_left;
+            case "EMPTY": return R.drawable.cat_empty;
+            case "SHOT": return R.drawable.nav_shot;
+            case "PDF": return R.drawable.cat_pdf;
+            case "OFFICE": return R.drawable.cat_office;
+            case "HTML": return R.drawable.cat_html;
+            case "MHT": return R.drawable.cat_mht;
+            case "TXT": return R.drawable.cat_txt;
+            case "ZIP": return R.drawable.cat_zip;
+            case "BACKUP": return R.drawable.cat_backup;
+            case "APK": return R.drawable.cat_apk;
+            case "JSON": return R.drawable.cat_json;
+            case "CODE": return R.drawable.cat_code;
+            case "SVG": return R.drawable.cat_svg;
+            case "D3": return R.drawable.cat_d3;
+            case "SKILL": return R.drawable.cat_skill;
+            case "OFD": return R.drawable.cat_ofd;
+            case "EBOOK": return R.drawable.cat_ebook;
+            case "CARD": return R.drawable.cat_card;
+            case "DESIGN": return R.drawable.cat_design;
+            case "FONT": return R.drawable.cat_font;
+            default: return R.drawable.cat_other;
+        }
+    }
+
     private static String about(String type) {
         for (String[] m : MORE) if (m[0].equals(type)) return m[2];
         return null;
@@ -867,19 +894,24 @@ public class MainActivity extends Activity {
             return section((String[]) row, (TextView) old);
         }
 
-        /** رقم القسم في دائرة رمادية. */
-        private android.graphics.drawable.Drawable badge(String n) {
-            int side = dp(28);
-            Bitmap b = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
+        /** رقم القسم في دائرة رمادية يمينًا، وبعده رسمة تدل على القسم. */
+        private android.graphics.drawable.Drawable badge(String n, String section) {
+            int side = dp(28), gap = dp(10), width = side * 2 + gap;
+            Bitmap b = Bitmap.createBitmap(width, side, Bitmap.Config.ARGB_8888);
             android.graphics.Canvas canvas = new android.graphics.Canvas(b);
             android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            android.graphics.drawable.Drawable picture = getDrawable(icon(section)).mutate();
+            picture.setTint(Ui.BLUE);
+            picture.setBounds(0, 0, side, side);
+            picture.draw(canvas);
+            float middle = width - side / 2f;
             p.setColor(Color.rgb(236, 237, 239));
-            canvas.drawCircle(side / 2f, side / 2f, side / 2f, p);
+            canvas.drawCircle(middle, side / 2f, side / 2f, p);
             p.setColor(Color.BLACK);
             p.setTypeface(Typeface.DEFAULT_BOLD);
             p.setTextSize(dp(13));
             p.setTextAlign(android.graphics.Paint.Align.CENTER);
-            canvas.drawText(n, side / 2f, side / 2f - (p.ascent() + p.descent()) / 2, p);
+            canvas.drawText(n, middle, side / 2f - (p.ascent() + p.descent()) / 2, p);
             return new android.graphics.drawable.BitmapDrawable(getResources(), b);
         }
 
@@ -890,12 +922,7 @@ public class MainActivity extends Activity {
             }
             String head = m[1] + "  (" + counts.getOrDefault(m[0], 0) + ")";
             SpannableString both = new SpannableString(head + "\n" + m[2]);
-            android.graphics.drawable.Drawable icon = null;   // أيقونة تدل على القسم، يسارًا
-            if (m[0].equals("SHOT")) {
-                icon = getDrawable(R.drawable.nav_shot).mutate();
-                icon.setTint(Ui.BLUE);
-            }
-            t.setCompoundDrawablesRelativeWithIntrinsicBounds(badge(String.valueOf(rows.indexOf(m) + 1)), null, icon, null);
+            t.setCompoundDrawablesRelativeWithIntrinsicBounds(badge(String.valueOf(rows.indexOf(m) + 1), m[0]), null, null, null);
             t.setCompoundDrawablePadding(dp(12));
             both.setSpan(new RelativeSizeSpan(0.72f), head.length(), both.length(), 0);
             both.setSpan(new ForegroundColorSpan(Color.GRAY), head.length(), both.length(), 0);
