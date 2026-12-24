@@ -6,11 +6,14 @@ import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Typeface;
 import android.media.MediaScannerConnection;
 import android.os.Environment;
 import android.webkit.WebResourceResponse;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -84,7 +87,7 @@ public class ViewerActivity extends Activity {
             else if (ext.equals("epub")) showBook(content);
             else if (ext.equals("zip") || ext.equals("skill") && isZip()) showZip(content);
             else if (type.equals("TXT") || type.equals("JSON") || type.equals("CODE") || type.equals("SKILL")
-                    || ext.matches("log|ini|srt|vtt|yml|yaml")) showText(content);
+                    || ext.matches("log|ini|srt|vtt|yml|yaml|stacktrace")) showText(content);
             else if (type.equals("FONT")) showFont(content);
             else if (ext.equals("apk")) showApk(content);
             else if (ext.equals("heic") || ext.equals("avif")) showPicture(content);
@@ -127,7 +130,55 @@ public class ViewerActivity extends Activity {
         TextView t = Ui.text(this, why, 16);
         t.setGravity(Gravity.CENTER);
         page.addView(t, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (!temp) page.addView(Ui.chip(this, "فتح بتطبيق آخر", true, this::external));
+        if (!temp) suggestions(page);
+    }
+
+    /** تطبيقات على الجوال تفتح الملف، وإلا رابط تنزيل من Google Play. */
+    private void suggestions(LinearLayout page) {
+        String ext = Reader.ext(file.getName()), mime = OpenProvider.mime(file.getName());
+        String name = null, pack = null;   // التطبيق المقترح لهذه الصيغة
+        if (ext.matches("rar|7z|tar|gz")) { name = "ZArchiver"; pack = "ru.zdevs.zarchiver"; }
+        else if (ext.matches("doc|mobi|azw3")) { name = "ReadEra"; pack = "org.readera"; }
+
+        Intent view = new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(OpenProvider.uriFor(file), mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        Map<String, ResolveInfo> apps = new LinkedHashMap<>();
+        PackageManager packages = getPackageManager();
+        if (pack != null)
+            for (ResolveInfo r : packages.queryIntentActivities(new Intent(view).setPackage(pack), 0))
+                apps.put(r.activityInfo.packageName, r);
+        if (!mime.equals("*/*"))   // النوع المجهول يدّعي فتحه كثير من التطبيقات بلا فائدة
+            for (ResolveInfo r : packages.queryIntentActivities(view, 0))
+                if (!r.activityInfo.packageName.equals(getPackageName())) apps.putIfAbsent(r.activityInfo.packageName, r);
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setGravity(Gravity.CENTER_HORIZONTAL);
+        int shown = 0;
+        for (ResolveInfo r : apps.values()) {
+            if (shown++ == 4) break;
+            Intent open = new Intent(view).setClassName(r.activityInfo.packageName, r.activityInfo.name);
+            list.addView(Ui.chip(this, "افتح بـ " + r.loadLabel(packages), true, () -> start(open)));
+        }
+        if (pack != null && !apps.containsKey(pack)) {
+            String link = "https://play.google.com/store/apps/details?id=" + pack;
+            list.addView(Ui.chip(this, "تنزيل " + name + " من Google Play", false, () -> web(link)));
+        } else if (apps.isEmpty()) {
+            String link = "https://play.google.com/store/search?c=apps&q=" + Uri.encode(ext + " file viewer");
+            list.addView(Ui.chip(this, "بحث عن تطبيق في Google Play", false, () -> web(link)));
+        }
+        page.addView(list);
+    }
+
+    private void web(String link) { start(new Intent(Intent.ACTION_VIEW, Uri.parse(link))); }
+
+    private void start(Intent i) {
+        try {
+            startActivity(i);
+        } catch (Exception e) {
+            toast("تعذر الفتح");
+        }
     }
 
     /** أزرار أسفل الملف: إبقاء، تغيير الاسم، حذف إلى الأرشيف. */
@@ -434,6 +485,11 @@ public class ViewerActivity extends Activity {
         t.setTextIsSelectable(true);
         if (Reader.ext(file.getName()).matches("json|xml|ini|yml|yaml")) {
             TextView about = Ui.text(this, "ملف بيانات أو إعدادات يقرؤه برنامج. حذفه قد يعيد ضبط ذلك البرنامج.", 14);
+            about.setTextColor(Ui.ORANGE);
+            page.addView(about);
+        }
+        if (Reader.ext(file.getName()).matches("log|stacktrace")) {
+            TextView about = Ui.text(this, "سجل أخطاء أو أحداث نصي كتبه برنامج ما.", 14);
             about.setTextColor(Ui.ORANGE);
             page.addView(about);
         }
