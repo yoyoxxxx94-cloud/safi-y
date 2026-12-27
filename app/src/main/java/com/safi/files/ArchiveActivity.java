@@ -262,6 +262,11 @@ public class ArchiveActivity extends Activity {
     }
 
     private void view(File f) {
+        List<String> order = new ArrayList<>();
+        for (List<File> files : kinds.values())
+            if (files.contains(f))
+                for (File one : files) order.add(one.getPath());
+        ViewerActivity.around = order;
         startActivity(new Intent(this, ViewerActivity.class).putExtra("path", f.getPath()));
     }
 

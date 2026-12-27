@@ -470,6 +470,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         Updater.check(this, update, false);
+        markSwiped();
         adapter.notifyDataSetChanged();
         Ui.count(archiveButton);
         List<File> cards = Cards.find(this);
@@ -1019,7 +1020,29 @@ public class MainActivity extends Activity {
         adapter.notifyDataSetChanged();
         if (Archive.isSafi(item.file))
             startActivity(new Intent(this, ArchiveActivity.class).putExtra("full", item.file.getPath()));
-        else startActivity(new Intent(this, ViewerActivity.class).putExtra("path", item.file.getPath()));
+        else {
+            List<String> order = new ArrayList<>();   // كما تراها في القائمة
+            for (Object row : rows) {
+                if (row instanceof Core.Item) order.add(((Core.Item) row).file.getPath());
+                else if (row instanceof Core.Item[])
+                    for (Core.Item i : (Core.Item[]) row) order.add(i.file.getPath());
+            }
+            ViewerActivity.around = order;
+            ViewerActivity.seen.clear();
+            startActivity(new Intent(this, ViewerActivity.class).putExtra("path", item.file.getPath()));
+        }
+    }
+
+    private void markSwiped() {
+        if (ViewerActivity.seen.isEmpty()) return;
+        Set<String> paths = new HashSet<>(ViewerActivity.seen);
+        ViewerActivity.seen.clear();
+        for (Core.Item item : all) {
+            if (!paths.contains(item.file.getPath())) continue;
+            String key = item.file.getPath() + ":" + item.size;
+            opened.merge(key, 1, Integer::sum);
+            openedAt.put(key, System.currentTimeMillis());
+        }
     }
 
     private int times(Core.Item item) { return opened.getOrDefault(item.file.getPath() + ":" + item.size, 0); }
