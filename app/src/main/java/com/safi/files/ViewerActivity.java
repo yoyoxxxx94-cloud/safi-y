@@ -64,9 +64,10 @@ public class ViewerActivity extends Activity {
     static final List<String> seen = new java.util.ArrayList<>();
     private final List<String> media = new java.util.ArrayList<>();
     private MediaController controls;
-    private float downX, downY;
-    private long downAt;
-    private boolean swipeable;
+    private MediaPager pager;
+    private TextView heading, counter;
+    private String videoPath;      // لنكمل من موضعه إن رجعت إليه
+    private int videoAt;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -75,12 +76,13 @@ public class ViewerActivity extends Activity {
         if (media(file) && around.contains(file.getPath()))
             for (String p : around)
                 if (media(new File(p)) && new File(p).isFile()) media.add(p);
+        if (media.isEmpty() && media(file) && file.isFile()) media.add(file.getPath());
         build(b == null && getIntent().getBooleanExtra("translate", false));
     }
 
     private static boolean media(File f) {
         String type = Core.type(f.getName());
-        return type.equals("IMG") || type.equals("VID");
+        return type.equals("VID") || type.equals("IMG") && !Reader.ext(f.getName()).startsWith("tif");
     }
 
     private void build(boolean translate) {
@@ -90,12 +92,13 @@ public class ViewerActivity extends Activity {
         page.setBackgroundColor(Color.WHITE);
         top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView name = Ui.text(this, (Core.kind(file).equals("BACKUP") ? "💾 نسخة احتياطية\n" : "") + file.getName(), 14);
-        name.setMaxLines(3);
-        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-        int at = media.indexOf(file.getPath());
-        if (at >= 0 && media.size() > 1) top.addView(Ui.text(this, (at + 1) + " من " + media.size(), 14));
+        heading = Ui.text(this, "", 14);
+        heading.setMaxLines(3);
+        heading.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        top.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
+        counter = Ui.text(this, "", 14);
+        top.addView(counter);
+        title();
         boolean temp = getIntent().getBooleanExtra("temp", false);   // ملف أُخرج من داخل ZIP
         page.addView(top);
         setContentView(page);
@@ -105,6 +108,10 @@ public class ViewerActivity extends Activity {
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         page.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (media.contains(file.getPath())) {
+            showMedia(page);
+            return;
+        }
         if (!temp && file.isFile() && !file.getPath().contains("/" + Archive.DIR + "/")) actions(page);
         try {
             if (!file.isFile()) throw new IOException("missing");
@@ -127,59 +134,78 @@ public class ViewerActivity extends Activity {
         }
     }
 
-    /** سحبة أفقية سريعة بإصبع واحد. في العربية: إلى اليمين للتالي. */
-    @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
-        switch (e.getActionMasked()) {
-            case android.view.MotionEvent.ACTION_DOWN:
-                downX = e.getX();
-                downY = e.getY();
-                downAt = e.getEventTime();
-                int[] place = new int[2];
-                content.getLocationInWindow(place);
-                // الصورة المكبرة يحركها السحب ولا ينقلك
-                swipeable = media.size() > 1 && downY >= place[1] && downY <= place[1] + content.getHeight()
-                        && (web == null || !web.canScrollHorizontally(-1) && !web.canScrollHorizontally(1));
-                break;
-            case android.view.MotionEvent.ACTION_POINTER_DOWN:
-                swipeable = false;
-                break;
-            case android.view.MotionEvent.ACTION_UP:
-                float dx = e.getX() - downX, dy = e.getY() - downY;
-                if (swipeable && e.getEventTime() - downAt < 800
-                        && Math.abs(dx) > Ui.dp(content, 60) && Math.abs(dx) > 2 * Math.abs(dy)) {
-                    swipeable = false;
-                    e.setAction(android.view.MotionEvent.ACTION_CANCEL);   // لا تُحسب ضغطة على المحتوى
-                    super.dispatchTouchEvent(e);
-                    int to = media.indexOf(file.getPath()) + (dx > 0 ? 1 : -1);
-                    if (to >= 0 && to < media.size()) open(new File(media.get(to)));
-                    return true;
-                }
-                break;
-        }
-        return super.dispatchTouchEvent(e);
+    private void title() {
+        heading.setText((Core.kind(file).equals("BACKUP") ? "💾 نسخة احتياطية\n" : "") + file.getName());
+        int at = media.indexOf(file.getPath());
+        counter.setText(at >= 0 && media.size() > 1 ? (at + 1) + " من " + media.size() : "");
     }
 
-    /** يعرض ملفًا آخر في الصفحة نفسها. */
-    private void open(File next) {
-        release();
-        file = next;
-        seen.add(next.getPath());
-        build(false);
+    /** الصور والفيديو: الأعلى والأزرار ثابتة، وما بينهما ينسحب. */
+    private void showMedia(LinearLayout page) {
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.VERTICAL);
+        pager = new MediaPager(this, media, render, new MediaPager.Listener() {
+            @Override public void settled(File now, FrameLayout holder, MediaPager.Zoom image) {
+                if (!now.equals(file)) seen.add(now.getPath());
+                file = now;
+                title();
+                buttons.removeAllViews();
+                bar = null;
+                if (!getIntent().getBooleanExtra("temp", false) && !file.getPath().contains("/" + Archive.DIR + "/"))
+                    actions(buttons);
+                if (Core.type(file.getName()).equals("VID")) video(holder, image);
+            }
+
+            @Override public void leaving() { stopVideo(); }
+        });
+        content.addView(pager, new LinearLayout.LayoutParams(-1, 0, 1));
+        page.addView(buttons);
+        pager.show(media.indexOf(file.getPath()));
     }
 
-    private void release() {
+    /** يشغّل الفيديو تحت لقطته الأولى، وتُخفى اللقطة حين تظهر الحركة. */
+    private void video(FrameLayout holder, MediaPager.Zoom still) {
+        VideoView video = new VideoView(this);
+        holder.addView(video, 0, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        player = video;
+        MediaController mine = new MediaController(this);
+        controls = mine;
+        mine.setAnchorView(holder);
+        video.setMediaController(mine);
+        String path = file.getPath();
+        video.setOnPreparedListener(p -> {
+            if (player != video) return;   // انتقلت عنه قبل أن يجهز
+            p.setOnInfoListener((m, what, extra) -> {
+                if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START && player == video)
+                    still.setVisibility(View.INVISIBLE);
+                return false;
+            });
+            if (path.equals(videoPath)) video.seekTo(videoAt);
+            video.start();
+            video.postDelayed(() -> { if (player == video) still.setVisibility(View.INVISIBLE); }, 600);
+            mine.show(0);
+        });
+        video.setOnErrorListener((p, what, extra) -> {
+            if (!getIntent().getBooleanExtra("temp", false)) offerOther();
+            Toast.makeText(this, "تعذر التشغيل", Toast.LENGTH_LONG).show();
+            return true;
+        });
+        video.setVideoPath(path);
+    }
+
+    private void stopVideo() {
         if (controls != null) controls.hide();
-        if (player != null) player.stopPlayback();
-        if (web != null) {
-            ((ViewGroup) web.getParent()).removeView(web);
-            web.destroy();
-        }
         controls = null;
+        if (player == null) return;
+        VideoView video = player;
         player = null;
-        web = null;
-        bar = null;
-        words = null;
-        offered = false;
+        videoPath = file.getPath();
+        videoAt = video.getCurrentPosition();
+        ViewGroup holder = (ViewGroup) video.getParent();
+        if (holder == null) return;
+        for (int i = 0; i < holder.getChildCount(); i++) holder.getChildAt(i).setVisibility(View.VISIBLE);
+        video.stopPlayback();
+        holder.removeView(video);
     }
 
     /** هل يُستخرج من هذا الملف نص يُترجم؟ PDF لا. */
@@ -374,7 +400,11 @@ public class ViewerActivity extends Activity {
                     int at = media.indexOf(file.getPath());
                     if (at >= 0) media.remove(at);
                     if (at < 0 || media.isEmpty()) finish();
-                    else open(new File(media.get(Math.min(at, media.size() - 1))));
+                    else {
+                        stopVideo();
+                        pager.show(Math.min(at, media.size() - 1));
+                        seen.add(file.getPath());
+                    }
                 })
                 .setNegativeButton("إلغاء", null).show();
     }
